@@ -1,5 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 330" width="900" height="330" role="img" aria-label="Lei 23/96 artigo 10 - tres mecanismos">
-<rect width="900" height="330" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 366" width="900" height="366" role="img" aria-labelledby="t d">
+<title id="t">Lei n.º 23/96, artigo 10.º — três mecanismos, não um prazo de seis meses</title>
+<desc id="d">Três linhas. N.º 1: prescrição do preço do serviço (artigos 323.º, 325.º e 326.º), interrompe-se. N.º 2: caducidade da diferença após pagamento a menos (artigo 328.º), não se interrompe. N.º 4: prazo para propor acção ou injunção, prazo processual autónomo. Legenda: reconhecer a dívida reinicia o n.º 1 do zero e não interrompe o n.º 2.</desc>
+<rect width="900" height="366" fill="#ffffff"/>
 <text x="32" y="44" font-family="ui-sans-serif,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="22" font-weight="700" fill="#1f2328">Lei n.º 23/96, art. 10.º — não é um prazo de seis meses</text>
 <text x="32" y="70" font-family="ui-sans-serif,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="15" fill="#59636e">São três mecanismos distintos. Colapsá-los num só produz respostas erradas nos dois sentidos.</text>
 <g transform="translate(32,96)">
@@ -23,5 +25,5 @@
 <text x="80" y="50" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="12" fill="#59636e">autónomo</text>
 <text x="818" y="38" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="13" font-weight="700" fill="#59636e">PRAZO PROCESSUAL</text>
 </g>
-<text x="32" y="342" font-family="ui-sans-serif,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="14" fill="#59636e">Reconhecer a dívida reinicia o n.º 1 do zero — e não toca no n.º 2.</text>
+<text x="32" y="342" font-family="ui-sans-serif,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="14" fill="#59636e">Reconhecer a dívida reinicia o n.º 1 do zero — e não interrompe o n.º 2.</text>
 </svg>

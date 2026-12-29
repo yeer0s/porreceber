@@ -339,6 +339,182 @@
       "recusas_esperadas": [],
       "deve_conter": ["303"],
       "derivacao_manual": "30/04/2019 + 5 anos = 30/04/2024 (art. 310.o g)."
+    },
+
+    {
+      "id": "cad-02-caducidade-a-correr-fala-de-caducidade",
+      "porque_existe": "DEFEITO ENCONTRADO 2026-12-29. Um prazo de CADUCIDADE ainda a correr recebia o texto da prescricao: `qualquer reconhecimento reinicia a contagem do zero (art. 325.o com art. 326.o n.o 1)` - o contrario do art. 328.o - e o aviso de categoria fundado no art. 304.o n.o 2. Nenhum caso dourado exercitava caducidade a correr.",
+      "caso": {"categoria": "servico_publico_essencial_diferenca", "data_inicio": "2025-01-01"},
+      "hoje": "2025-02-01",
+      "esperado": {"estado": "PRAZO_A_CORRER", "data_termo": "2025-07-01",
+                   "mecanismo": "caducidade"},
+      "avisos_esperados": [],
+      "recusas_esperadas": [],
+      "deve_conter": ["328.º", "331.º n.º 1", "331.º n.º 2"],
+      "derivacao_manual": "Lei 23/96 art. 10.o n.o 2: pagamento inferior em 01/01/2025 + 6 meses = 01/07/2025. Em 01/02/2025 corre. Art. 328.o: nao se suspende nem se interrompe senao nos casos em que a lei o determine. Art. 331.o: pode ser impedida por acto com efeito impeditivo praticado dentro do prazo (n.o 1) e, em direito disponivel, pelo reconhecimento (n.o 2). A ausencia dos arts. 304.o, 325.o e 326.o e verificada pelo check `caducidade-a-correr-fala-de-caducidade`."
+    },
+
+    {
+      "id": "art323-01-citacao-apos-o-termo-recusa",
+      "porque_existe": "DEFEITO ENCONTRADO 2026-12-29. Uma citacao feita um dia depois do termo recebia o aviso de renuncia tacita do art. 302.o - redigido para o RECONHECIMENTO, acto do devedor - e o estado ficava PRAZO_DECORRIDO. Mas a citacao e acto do credor, e o art. 323.o n.o 2 da a prescricao por interrompida cinco dias depois de a citacao ter sido REQUERIDA, se nao se fizer antes por causa nao imputavel ao requerente. O caso so tem a data em que foi feita. Com um requerimento de 20/06 a prescricao estava interrompida a 25/06, dentro do prazo.",
+      "caso": {"categoria": "servico_publico_essencial", "data_inicio": "2025-01-01",
+               "eventos": [{"tipo": "citacao_ou_notificacao", "data": "2025-07-02"}]},
+      "hoje": "2025-08-01",
+      "esperado": {"estado": "RECUSA"},
+      "avisos_esperados": [],
+      "recusas_esperadas": ["citacao_posterior_ao_termo_calculado"],
+      "deve_conter": ["323.º n.º 2"],
+      "derivacao_manual": "01/01/2025 + 6 meses = 01/07/2025. Citacao em 02/07/2025, posterior ao termo. Sem a data do requerimento nao se sabe se o art. 323.o n.o 2 interrompeu a prescricao a tempo -> recusa fundamentada nesse numero, sem aviso do art. 302.o."
+    },
+
+    {
+      "id": "art327-02-processo-sem-fim-conhecido-nao-diz-decorrido",
+      "porque_existe": "DEFEITO ENCONTRADO 2026-12-29. Depois de uma citacao o motor somava o prazo a data do acto e, passada essa data, respondia PRAZO_DECORRIDO com um aviso. O art. 327.o n.o 1 diz que o novo prazo NAO COMECA A CORRER enquanto nao passar em julgado a decisao que puser termo ao processo. Com o processo pendente o prazo nem comecou, e a saida mandava invocar a prescricao. Enquanto o termo calculado esta no futuro o aviso chega (art327-01 e reg-04); a resposta `decorrido` e que nao pode sair.",
+      "caso": {"categoria": "servico_publico_essencial", "data_inicio": "2025-01-01",
+               "eventos": [{"tipo": "citacao_ou_notificacao", "data": "2025-02-01"}]},
+      "hoje": "2025-09-01",
+      "esperado": {"estado": "RECUSA"},
+      "avisos_esperados": [],
+      "recusas_esperadas": ["processo_judicial_ou_arbitral_sem_decisao_final"],
+      "deve_conter": ["327.º n.º 1"],
+      "derivacao_manual": "Citacao em 01/02/2025 interrompe (art. 323.o n.o 1). 01/02/2025 + 6 meses = 01/08/2025 SE o processo tivesse terminado no dia da citacao. O caso nao tem sentenca nem titulo posterior. Em 01/09/2025 o motor nao sabe se o novo prazo sequer comecou -> recusa pelo art. 327.o n.o 1. O aviso do art. 327.o que acompanha a resposta `a correr` sai da recusa, porque fala de uma data de termo que a recusa nao mostra."
+    },
+
+    {
+      "id": "art311-03-titulo-sobre-caducidade-nao-requalifica",
+      "porque_existe": "DEFEITO ENCONTRADO 2026-12-29. Um titulo executivo sobre um prazo de CADUCIDADE requalificava-o para o ordinario: `20 anos (ordinario, requalificado)`, termo em 2045, num prazo de seis meses que o art. 328.o nem deixa interromper. O art. 311.o n.o 1 fala do direito `para cuja prescricao` a lei estabelecer prazo mais curto.",
+      "caso": {"categoria": "servico_publico_essencial_diferenca", "data_inicio": "2025-01-01",
+               "eventos": [{"tipo": "titulo_executivo_superveniente", "data": "2025-02-01"}]},
+      "hoje": "2025-03-01",
+      "esperado": {"estado": "RECUSA", "mecanismo": "caducidade"},
+      "avisos_esperados": [],
+      "recusas_esperadas": ["titulo_executivo_sobre_prazo_de_caducidade"],
+      "deve_conter": ["311.º n.º 1", "331.º n.º 1"],
+      "derivacao_manual": "O art. 311.o n.o 1 e regra da prescricao; o prazo e de caducidade. Nao ha requalificacao. O efeito de uma sentenca ou titulo sobre a caducidade e questao que o motor nao decide -> recusa."
+    },
+
+    {
+      "id": "art326-01-reconhecimento-anterior-ao-inicio-nao-antecipa",
+      "porque_existe": "DEFEITO ENCONTRADO 2026-12-29. Um reconhecimento datado de ANTES de `data_inicio` reiniciava o prazo nessa data anterior: reconhecimento em 01/01/2024 sobre um servico de 01/01/2025 dava termo em 01/07/2024 e PRAZO_DECORRIDO, sem aviso nenhum. Um acto do credor ou do devedor nunca pode APROXIMAR o termo - e a `direccao_do_erro` declarada em assets/regimes.json. O check de comportamento nao o apanhava porque so injecta actos a meio do prazo.",
+      "caso": {"categoria": "servico_publico_essencial", "data_inicio": "2025-01-01",
+               "eventos": [{"tipo": "reconhecimento", "data": "2024-01-01"}]},
+      "hoje": "2025-02-01",
+      "esperado": {"estado": "PRAZO_A_CORRER", "data_termo": "2025-07-01"},
+      "avisos_esperados": [],
+      "recusas_esperadas": [],
+      "deve_conter": ["325.º", "326.º"],
+      "derivacao_manual": "01/01/2025 + 6 meses = 01/07/2025. O art. 326.o n.o 1 diz que a interrupcao inutiliza o tempo DECORRIDO ANTERIORMENTE; em 01/01/2024 nao tinha decorrido tempo nenhum de um prazo que comeca em 01/01/2025. O evento fica de fora do calculo, com nota, e o termo e o do prazo base."
+    },
+
+    {
+      "id": "art303-01-processo-reconhecimento-e-titulo-posterior",
+      "porque_existe": "DEFEITO ENCONTRADO 2026-12-29 (quinta passagem). A recusa do art. 327.o n.o 1 parava a leitura no reconhecimento e dizia que o caso nao tinha sentenca nem titulo posterior. Tinha, dois meses depois, e o aviso urgente perdia-se.",
+      "caso": {"categoria": "servico_publico_essencial", "data_inicio": "2025-01-01",
+               "eventos": [{"tipo": "citacao_ou_notificacao", "data": "2025-02-01"},
+                           {"tipo": "reconhecimento", "data": "2025-12-01"},
+                           {"tipo": "titulo_executivo_superveniente", "data": "2026-02-01"}]},
+      "hoje": "2026-03-01",
+      "esperado": {"estado": "RECUSA"},
+      "avisos_esperados": [],
+      "recusas_esperadas": ["titulo_executivo_ou_sentenca_apos_o_prazo"],
+      "deve_conter": ["Procure advogado com urgencia", "327.º n.º 1", "2026-02-01"],
+      "derivacao_manual": "Citacao em 01/02/2025 + 6 meses = 01/08/2025 se o processo tivesse terminado nesse dia. O titulo de 01/02/2026 e posterior e ja existe em 01/03/2026: quem o tem contra si precisa do aviso urgente (art. 303.o), com a nota de que o prazo pode nem ter comecado a correr (art. 327.o n.o 1)."
+    },
+
+    {
+      "id": "art303-02-citacao-apos-o-termo-e-titulo-posterior",
+      "porque_existe": "DEFEITO ENCONTRADO 2026-12-29 (quinta passagem). A recusa do art. 323.o n.o 2 parava a leitura na citacao e o titulo posterior nunca era mencionado.",
+      "caso": {"categoria": "servico_publico_essencial", "data_inicio": "2025-01-01",
+               "eventos": [{"tipo": "citacao_ou_notificacao", "data": "2025-09-01"},
+                           {"tipo": "titulo_executivo_superveniente", "data": "2026-02-01"}]},
+      "hoje": "2026-03-01",
+      "esperado": {"estado": "RECUSA"},
+      "avisos_esperados": [],
+      "recusas_esperadas": ["titulo_executivo_ou_sentenca_apos_o_prazo"],
+      "deve_conter": ["Procure advogado com urgencia", "2025-09-01"],
+      "derivacao_manual": "01/01/2025 + 6 meses = 01/07/2025. Citacao e titulo sao posteriores. O titulo ja existe em 01/03/2026 -> recusa urgente do art. 303.o."
+    },
+
+    {
+      "id": "art327-03-citacao-e-titulo-anteriores-ao-inicio",
+      "porque_existe": "DEFEITO ENCONTRADO 2026-12-29 (quinta passagem). Citacao e titulo, ambos anteriores a `data_inicio`: a recusa do art. 327.o n.o 1 dizia que o caso nao tinha titulo. A recusa mantem-se, sem negar o titulo e com o aviso urgente.",
+      "caso": {"categoria": "servico_publico_essencial", "data_inicio": "2025-01-01",
+               "eventos": [{"tipo": "citacao_ou_notificacao", "data": "2024-10-01"},
+                           {"tipo": "titulo_executivo_superveniente", "data": "2024-12-01"}]},
+      "hoje": "2025-08-01",
+      "esperado": {"estado": "RECUSA"},
+      "avisos_esperados": ["303", "311"],
+      "recusas_esperadas": ["processo_judicial_ou_arbitral_sem_decisao_final"],
+      "deve_conter": ["Procure advogado com urgencia", "2024-12-01"],
+      "derivacao_manual": "Nenhum dos dois actos altera o termo (01/07/2025): o titulo nao sobreveio (art. 311.o n.o 1). Em 01/08/2025 essa data ja passou e o motor nao sabe se o processo terminou -> recusa do art. 327.o n.o 1. O titulo esta no caso -> aviso do art. 303.o."
+    },
+
+    {
+      "id": "art323-02-citacao-apos-o-termo-lembra-a-invocacao",
+      "porque_existe": "DEFEITO ENCONTRADO 2026-12-29 (quinta passagem). Ao passar a recusa, a citacao posterior ao termo deixou de dizer que a prescricao tem de ser invocada (art. 303.o) - a quem tem um processo em juizo e pode perder a defesa por nao a invocar.",
+      "caso": {"categoria": "servico_publico_essencial", "data_inicio": "2025-01-01",
+               "eventos": [{"tipo": "citacao_ou_notificacao", "data": "2025-08-01"}]},
+      "hoje": "2025-10-01",
+      "esperado": {"estado": "RECUSA"},
+      "avisos_esperados": [],
+      "recusas_esperadas": ["citacao_posterior_ao_termo_calculado"],
+      "deve_conter": ["323.º n.º 2", "303.º", "invocada"],
+      "derivacao_manual": "Termo em 01/07/2025, citacao em 01/08/2025. O art. 303.o vale seja qual for a resposta do art. 323.o n.o 2: se a prescricao se completou, so e eficaz se for invocada."
+    },
+
+    {
+      "id": "art311-04-titulo-anterior-ao-inicio-em-caducidade",
+      "porque_existe": "DEFEITO ENCONTRADO 2026-12-29 (quinta passagem). Um titulo anterior ao inicio de um prazo de caducidade dava recusa. Um titulo que ja existia nao sobrevem a esse prazo.",
+      "caso": {"categoria": "servico_publico_essencial_diferenca", "data_inicio": "2025-01-01",
+               "eventos": [{"tipo": "titulo_executivo_superveniente", "data": "2024-12-01"}]},
+      "hoje": "2025-03-01",
+      "esperado": {"estado": "PRAZO_A_CORRER", "data_termo": "2025-07-01",
+                   "mecanismo": "caducidade"},
+      "avisos_esperados": [],
+      "recusas_esperadas": [],
+      "deve_conter": ["328.º", "O titulo executivo de 2024-12-01 e anterior ao inicio da contagem"],
+      "derivacao_manual": "Pagamento inferior em 01/01/2025 + 6 meses = 01/07/2025 (Lei 23/96 art. 10.o n.o 2). O titulo de 01/12/2024 nao altera o termo e fica em nota."
+    },
+
+    {
+      "id": "art303-03-citacao-e-titulo-no-mesmo-dia",
+      "porque_existe": "DEFEITO ENCONTRADO 2026-12-29 (quinta passagem). Com citacao e titulo no mesmo dia a resposta dependia da ordem do ficheiro. Esta e a ordem que perdia o aviso urgente; o check `ordem-do-ficheiro-nao-muda-a-resposta` compara todas.",
+      "caso": {"categoria": "servico_publico_essencial", "data_inicio": "2025-01-01",
+               "eventos": [{"tipo": "citacao_ou_notificacao", "data": "2025-09-01"},
+                           {"tipo": "titulo_executivo_superveniente", "data": "2025-09-01"}]},
+      "hoje": "2026-03-01",
+      "esperado": {"estado": "RECUSA"},
+      "avisos_esperados": [],
+      "recusas_esperadas": ["titulo_executivo_ou_sentenca_apos_o_prazo"],
+      "deve_conter": ["Procure advogado com urgencia"],
+      "derivacao_manual": "Termo em 01/07/2025; os dois actos sao de 01/09/2025. Ha titulo -> recusa urgente do art. 303.o, seja qual for a ordem."
+    },
+
+    {
+      "id": "art327-04-citacao-anterior-ao-inicio-nao-diz-decorrido",
+      "porque_existe": "Uma citacao anterior a `data_inicio` nao altera o termo, mas continua a haver um processo de que nao se conhece o fim. Nenhum caso fixava isto: apagar a linha que o regista deixava o gate verde e a saida dizia PRAZO_DECORRIDO.",
+      "caso": {"categoria": "servico_publico_essencial", "data_inicio": "2025-01-01",
+               "eventos": [{"tipo": "citacao_ou_notificacao", "data": "2024-12-01"}]},
+      "hoje": "2025-08-01",
+      "esperado": {"estado": "RECUSA"},
+      "avisos_esperados": [],
+      "recusas_esperadas": ["processo_judicial_ou_arbitral_sem_decisao_final"],
+      "deve_conter": ["327.º n.º 1"],
+      "derivacao_manual": "Termo em 01/07/2025, ja passado em 01/08/2025. O caso nao diz se o processo da citacao de 01/12/2024 terminou -> recusa do art. 327.o n.o 1."
+    },
+
+    {
+      "id": "art327-05-reconhecimento-apos-o-termo-com-processo-sem-fim",
+      "porque_existe": "Com um processo de fim desconhecido, um reconhecimento posterior a data calculada nao pode receber o aviso do art. 302.o: esse aviso afirma que o prazo ja decorreu, e o motor nao o sabe. Nenhum caso fixava a recusa imediata.",
+      "caso": {"categoria": "servico_publico_essencial", "data_inicio": "2025-01-01",
+               "eventos": [{"tipo": "citacao_ou_notificacao", "data": "2025-02-01"},
+                           {"tipo": "reconhecimento", "data": "2025-12-01"}]},
+      "hoje": "2026-03-01",
+      "esperado": {"estado": "RECUSA"},
+      "avisos_esperados": [],
+      "recusas_esperadas": ["processo_judicial_ou_arbitral_sem_decisao_final"],
+      "deve_conter": ["327.º n.º 1"],
+      "derivacao_manual": "Citacao em 01/02/2025; data calculada 01/08/2025; reconhecimento em 01/12/2025. Sem sentenca nem titulo no caso o novo prazo pode nem ter comecado -> recusa, sem aviso do art. 302.o."
     }
 
   ]

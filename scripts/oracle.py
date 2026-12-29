@@ -95,7 +95,19 @@ def termo_oracle(inicio, cat):
 
 BLIND_SPOTS = [
     "Nao modela o art. 327.º n.º 1 (novo prazo suspenso ate transito em julgado): "
-    "prescricao.py emite aviso, mas nenhum dos dois calcula a data real.",
+    "prescricao.py emite aviso enquanto o termo calculado esta no futuro e RECUSA "
+    "quando ele ja passou, mas nenhum dos dois calcula a data real. O caso nao tem "
+    "onde indicar desistencia, absolvicao da instancia ou desercao (n.º 2).",
+    "Nao aplica o art. 279.º al. e): o prazo que termine em domingo ou dia feriado "
+    "transfere-se para o primeiro dia util, e os dois caminhos devolvem o dia "
+    "correspondente (al. c)) sem transferencia nenhuma. prescricao.py junta uma nota "
+    "quando o termo cai a um domingo; feriados e ferias judiciais NAO sao "
+    "verificados, porque exigem uma tabela que este repositorio nao tem. Se o "
+    "termo cair num desses dias, a data real pode ser posterior a calculada.",
+    "Nao tem a data em que uma citacao foi REQUERIDA (art. 323.º n.º 2): so a data "
+    "em que foi feita. Uma citacao posterior ao termo e porta de recusa; uma "
+    "citacao anterior conta da data em que foi feita, que pode ser posterior a "
+    "data em que a lei da a prescricao por interrompida.",
     "Nao modela o art. 321.º (forca maior nos ultimos tres meses) - e porta de recusa.",
     "Nao modela o art. 320.º (menores/maiores acompanhados) - e porta de recusa, "
     "porque o efeito e extensao da CONCLUSAO e nao suspensao.",

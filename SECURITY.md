@@ -19,12 +19,12 @@ is enforced as a **test**, not a guideline.
 |---|---|
 | No network calls | `scripts/offline_audit.py` parses every shipped file and fails on any networking/`subprocess`/`ctypes` import. Wired into CI |
 | No dynamic execution | The same audit fails on builtin `eval`/`exec`/`__import__` |
-| No shell-out | Fails on `os.system`, `os.popen`, `os.exec*`, `importlib.import_module` |
+| No shell-out | Fails on `os.system`, `os.popen`, every `os.exec*` and `os.spawn*` variant, and any import of `importlib` (`import`, `from … import`), including through an import alias (`import os as o`) or a from-import (`from os import system`) |
 | Offline at runtime, not just in theory | CI re-runs **every gate with the socket layer disabled**. Any attempted connection crashes the build |
 | No dependencies | Standard library only |
 | No telemetry | There is no analytics and no code that could add it without failing the audit |
 | Never declares a debt extinguished | `nunca-declara-divida-extinta` in `sweep.py`, with a dedicated mutant in `mutants.py` that proves the check bites |
-| Always warns that payment is irreversible | `decorrido-avisa-sempre-art-304`, likewise mutant-tested |
+| Always warns that payment is irreversible when a **prescription** has run | `prescricao-decorrida-avisa-sempre-art-304`, likewise mutant-tested. Forfeiture (*caducidade*) outputs deliberately do not carry it: art. 304.º n.º 2 is a prescription rule (`caducidade-nao-cita-regras-da-prescricao`) |
 | Every regime cites real captured statute | `regimes-citam-artigos-capturados` — a fabricated article number fails the build |
 
 Verify all of it yourself:
@@ -45,6 +45,13 @@ has many routes to a network that no import-level check can see.
 The real control there is that this is a small repository where every pull
 request is read. Said plainly, rather than implying the audit is a security
 boundary it isn't.
+
+The guarantee is also about **these scripts**, not about whatever runs them.
+Used as an agent skill, the facts of the debt are typed into a conversation with
+a model first; if that model is hosted, they reach its provider before any script
+here starts. Nothing in this repository can see or prevent that. The claim holds
+end to end only when you run the scripts yourself, or through a model running on
+your own machine.
 
 Likewise: the engine is only as correct as the **category you choose**. It cannot
 verify the legal characterisation of your debt, and mischaracterisation is the

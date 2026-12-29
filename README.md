@@ -1,6 +1,6 @@
 <p align="center">
-  <img src="docs/images/porreceber-wide-light-1k.svg#gh-light-mode-only" alt="porreceber" width="640">
-  <img src="docs/images/porreceber-wide-dark-1k.svg#gh-dark-mode-only" alt="porreceber" width="640">
+  <img src="docs/images/porreceber-wide-light-1k.svg#gh-light-mode-only" alt="porreceber banner: a sealed envelope with a clock face for a stamp. Portuguese debt limitation (prescrição) and forfeiture (caducidade), statute captured verbatim, zero dependencies, no network. The period does not extinguish the debt: it creates a right to refuse, which must be invoked." width="640">
+  <img src="docs/images/porreceber-wide-dark-1k.svg#gh-dark-mode-only" alt="porreceber banner, dark version: a sealed envelope with a clock face for a stamp. Portuguese debt limitation (prescrição) and forfeiture (caducidade), statute captured verbatim, zero dependencies, no network. The period does not extinguish the debt: it creates a right to refuse, which must be invoked." width="640">
 </p>
 
 <p align="center">
@@ -12,9 +12,9 @@
 <p align="center">
   <a href="#licença--licence"><img src="https://img.shields.io/badge/licence-MIT-blue.svg" alt="MIT"></a>
   <img src="https://img.shields.io/badge/dependencies-0-brightgreen.svg" alt="zero dependencies">
-  <img src="https://img.shields.io/badge/network-none-brightgreen.svg" alt="no network">
-  <img src="https://img.shields.io/badge/checks-28-brightgreen.svg" alt="28 checks">
-  <img src="https://img.shields.io/badge/statute-39%20articles%20verbatim-informational.svg" alt="statute">
+  <img src="https://img.shields.io/badge/network-none-brightgreen.svg" alt="the scripts make no network calls">
+  <img src="https://img.shields.io/badge/checks-46-brightgreen.svg" alt="46 checks">
+  <img src="https://img.shields.io/badge/statute-39%20articles%20verbatim-informational.svg" alt="statute: 39 Código Civil articles captured verbatim">
 </p>
 
 <p align="center">
@@ -74,6 +74,10 @@ termo:           2025-07-15  (-377 dias face a 2026-07-27)
 COMO SE CHEGOU AQUI
   . Prazo base: 6 meses a contar de 2025-01-15 (Lei n.º 23/96 art. 10.º) -> termo em 2025-07-15.
 
+SOBRE ESTA CATEGORIA
+  inicio: prestacao_do_servico
+  exige_confirmacao: O utilizador tem de confirmar que o servico consta da lista fechada...
+
 O QUE ISTO SIGNIFICA
   O prazo aparenta ter decorrido em 2025-07-15. Isto NAO extingue a divida.
   O art. 303.º proibe o tribunal de conhecer da prescricao de oficio...
@@ -83,9 +87,15 @@ O QUE ISTO SIGNIFICA
 ```
 
 ```bash
-python scripts/prescricao.py --categorias   # the 12 regimes modelled
+python scripts/prescricao.py --categorias   # the 12 regimes modelled, with what each one requires
 python scripts/prescricao.py --recusas      # what it refuses, and under which article
+python scripts/prescricao.py --caso caso.json --json   # a case with events; schema in SKILL.md
 ```
+
+A case file may only contain `categoria`, `data_inicio`, `eventos`, `factos` and
+`ja_pagou_algo`. Anything else — a misspelt key, a list where an object belongs —
+is an error (one line on stderr, exit code 2), never silently ignored: a dropped
+`eventos` key used to turn "still running" into "period has run".
 
 ## The distinction nearly every tool gets wrong
 
@@ -127,6 +137,9 @@ forcing it. This is the feature:
 | force majeure or bad faith | only in the final three months | 321.º |
 | court action on a **forfeiture** period | art. 328.º does not exclude **impediment** | 331.º n.º 1 |
 | executive title obtained **after** the period | res judicata consolidated; "you may invoke" would invite ignoring an execution | 303.º |
+| summons or arbitration, not known when the final decision became res judicata, and the computed date has passed | the new period does not start running until the decision ending the proceedings is final; the engine cannot know when that was | 327.º n.º 1 |
+| summons served **after** the computed date | interruption is deemed to occur five days after the summons was *requested*; the case only has the date it was served | 323.º n.º 2 |
+| executive title on a **forfeiture** period | art. 311.º n.º 1 is a prescription rule; the engine does not requalify a forfeiture period | 311.º n.º 1 |
 
 A tool that answers everything is lying about something.
 
@@ -140,8 +153,8 @@ python scripts/oracle.py --mutation-test   # proves the crosscheck detects corru
 python scripts/oracle.py --blind-spots     # what this engine does NOT cover
 python scripts/sweep.py --self-test        # proves the gate can fail and recover
 python scripts/mutants.py                  # 10 mutants against the product invariants
-python scripts/offline_audit.py            # structural proof there is no network path
-python scripts/sweep.py                    # 28 checks
+python scripts/offline_audit.py            # static audit: the scripts have no network path
+python scripts/sweep.py                    # 46 checks
 ```
 
 - **Two independent implementations.** `prescricao.py` adds months to the
@@ -180,15 +193,22 @@ one. Mischaracterise the debt and you get a wrong period that **both** paths
 confirm happily. It is the largest source of error in the product and no
 automated test catches it. Said out loud rather than buried.
 
-## Fully offline — structurally, not as a promise
+## The scripts are offline — structurally, not as a promise
 
-Zero dependencies. Zero network calls. Zero telemetry. Nothing about your debt,
-your dates or your name leaves the machine — there is no code path by which it
-could. `offline_audit.py` proves it from the AST and ships with a `--selftest` that
-proves the audit itself can fail.
+Zero dependencies. Zero network calls. Zero telemetry. **The scripts in this
+repository** send nothing about your debt, your dates or your name anywhere:
+they contain no import- or call-level path to the network. `offline_audit.py`
+checks that from the AST and ships with a `--selftest` that proves the audit
+itself can fail; CI re-runs the gates with sockets disabled. It is a static
+audit, not a sandbox — see [`SECURITY.md`](SECURITY.md) for what it does not
+prove.
 
-Runs against a local model with no internet at all. Your debts are nobody's
-training data.
+**That claim stops at the scripts.** It says nothing about what you use to run
+them. If you use `porreceber` as a skill inside a hosted AI assistant, everything
+you type into that conversation — the creditor, the amounts, the dates — goes to
+that assistant's provider before any script here starts, under that provider's
+terms, not this repository's. For the facts to stay on your machine, run the
+scripts yourself in a terminal, or use a model that runs locally.
 
 ## Sources
 

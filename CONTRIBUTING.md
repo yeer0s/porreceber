@@ -52,8 +52,14 @@ python scripts/mutants.py
 python scripts/offline_audit.py --selftest
 ```
 
-Se alterar o número de verificações, actualize a contagem no `SKILL.md` e nos
-dois READMEs — há um check que falha de propósito quando essa contagem envelhece.
+Se alterar o número de verificações, actualize a contagem no `SKILL.md`, nos
+dois READMEs, nos dois banners em `docs/images/` e no nome do passo em
+`.github/workflows/gates.yml` — há dois checks que falham de propósito quando
+essa contagem envelhece, e o segundo diz qual dos ficheiros ficou para trás.
+
+Se acrescentar uma porta de recusa, um tipo de evento ou uma chave ao caso,
+documente-o no `SKILL.md` pelo nome exacto: é esse o ficheiro que o agente lê
+para montar o `--caso`, e há um check que o confere com o código.
 
 ## O contributo mais valioso
 

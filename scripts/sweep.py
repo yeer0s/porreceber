@@ -10,10 +10,12 @@ e um enfeite. Corra `python scripts/oracle.py --mutation-test` e
 import argparse
 import datetime as _dt
 import io
+import itertools
 import json
 import os
 import re
 import sys
+import tempfile
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
@@ -224,7 +226,13 @@ def correr():
             comb = dict(c["caso"])
             comb["eventos"] = list(comb.get("eventos") or []) + [
                 {"tipo": "reconhecimento", "data": meio.isoformat()}]
-            alt = prescricao.analisar(comb, regimes, hoje=c["hoje"])
+            # Desde 2026-12-29 o motor deixa de fora os eventos posteriores a data
+            # de referencia. O ponto medio do prazo pode ser posterior a `hoje` (um
+            # prazo de 20 anos que comecou ha 5), e nesse caso este teste comparava
+            # o caso consigo proprio. Avalia-se na data do acto injectado quando
+            # ela e posterior, para que o acto conte sempre.
+            alt = prescricao.analisar(comb, regimes,
+                                      hoje=max(c["hoje"], meio.isoformat()))
             if alt.get("data_termo") and alt["data_termo"] < out["data_termo"]:
                 violacoes.append("%s: reconhecimento a meio ANTECIPOU o termo (%s < %s)"
                                  % (c["id"], alt["data_termo"], out["data_termo"]))
@@ -245,7 +253,518 @@ def correr():
     check("caducidade-nao-cita-regras-da-prescricao", not ma_citacao,
           "casos: %s" % ma_citacao)
 
+    # ---- 7. revisao de 2026-12-29 -----------------------------------------
+    # Cada check abaixo guarda UMA correccao dessa revisao e fica vermelho se ela
+    # for revertida. Correm dentro de `_tenta`: o codigo antigo falhava alguns
+    # destes casos com KeyError/AttributeError, e uma excepcao a atravessar
+    # `correr()` deitava abaixo o gate inteiro (e o mutants.py) em vez de dar um
+    # FAIL com nome.
+    SPE = "servico_publico_essencial"
+    DIF = "servico_publico_essencial_diferenca"
+
+    def _tenta(nome, fn):
+        try:
+            ok, detalhe = fn()
+        except Exception as exc:  # noqa: BLE001 - qualquer excepcao e um FAIL com nome
+            ok, detalhe = False, "excepcao %s: %s" % (type(exc).__name__, exc)
+        return check(nome, ok, detalhe)
+
+    def _golden_e(extra=()):
+        pares = [(c["id"], c["caso"], c["hoje"]) for c in golden["cases"]]
+        return pares + list(extra)
+
+    # (C1) Uma chave que o motor nao conhece, ou um contentor do tipo errado, tem
+    #      de REBENTAR. `evento` em vez de `eventos` fazia desaparecer um
+    #      reconhecimento e a resposta passava de A_CORRER a DECORRIDO.
+    def _c1():
+        base = {"categoria": SPE, "data_inicio": "2025-01-01"}
+        rec = {"tipo": "reconhecimento", "data": "2025-05-01"}
+        maus = [
+            ("chave `evento`", dict(base, evento=[rec])),
+            ("chave `facto`", dict(base, facto={"alta_tensao": True})),
+            ("`eventos` que nao e lista", dict(base, eventos=rec)),
+            ("`factos` que nao e objecto", dict(base, factos=["alta_tensao"])),
+            ("evento que nao e objecto", dict(base, eventos=["reconhecimento"])),
+            ("evento com chave `date`",
+             dict(base, eventos=[{"tipo": "reconhecimento", "date": "2025-05-01"}])),
+            ("caso que nao e objecto", [base]),
+        ]
+        aceites = []
+        for rotulo, caso in maus:
+            try:
+                prescricao.analisar(caso, regimes, hoje="2025-08-01")
+                aceites.append(rotulo)
+            except ValueError:
+                pass
+        # As cinco chaves documentadas continuam aceites, juntas.
+        completo = dict(base, eventos=[rec], factos={"alta_tensao": False},
+                        ja_pagou_algo=False)
+        out = prescricao.analisar(completo, regimes, hoje="2025-08-01")
+        ok = not aceites and out.get("data_termo") == "2025-11-01"
+        return ok, "aceites em silencio: %s; caso completo -> termo %s" % (
+            aceites, out.get("data_termo"))
+    _tenta("caso-com-chave-ou-tipo-desconhecido-rebenta", _c1)
+
+    # (C2) Um evento posterior a data de referencia nao pode mexer na resposta.
+    #      Um titulo de Maio dava 20 anos a quem perguntava por Fevereiro.
+    def _c2():
+        base = {"categoria": SPE, "data_inicio": "2025-01-01"}
+        futuro = dict(base, eventos=[{"tipo": "titulo_executivo_superveniente",
+                                      "data": "2025-05-01"}])
+        sem = prescricao.analisar(base, regimes, hoje="2025-02-01")
+        com = prescricao.analisar(futuro, regimes, hoje="2025-02-01")
+        no_dia = prescricao.analisar(futuro, regimes, hoje="2025-05-01")
+        ok = (com["estado"] == sem["estado"] == "PRAZO_A_CORRER"
+              and com.get("data_termo") == sem.get("data_termo") == "2025-07-01"
+              and not com["avisos"]
+              and any("2025-05-01" in n for n in com.get("notas", []))
+              and any("2025-05-01" in ln for ln in prescricao._render(com).splitlines()
+                      if ln.startswith("  * "))
+              # no proprio dia o evento JA aconteceu e conta
+              and no_dia.get("data_termo") == "2045-05-01")
+        return ok, "antes do evento: %s/%s notas=%d; no dia: %s" % (
+            com["estado"], com.get("data_termo"), len(com.get("notas", [])),
+            no_dia.get("data_termo"))
+    _tenta("evento-posterior-a-data-de-referencia-nao-conta", _c2)
+
+    # (N1) O TEXTO tem de trazer todas as frases de topo que o JSON traz. Faltavam
+    #      `cuidado_com_a_caducidade` e `confirme_a_categoria_antes_de_pagar`: um
+    #      check que so le o JSON nao ve o que o utilizador nao ve.
+    def _n1():
+        chaves = ("o_que_isto_significa", "armadilha_prescricao_presuntiva",
+                  "antes_de_pagar_seja_o_que_for", "cuidado_com_a_caducidade",
+                  "confirme_a_categoria_antes_de_pagar", "confirme_a_categoria")
+        vistas, falta = set(), []
+        for cid, caso, hoje in _golden_e():
+            out = prescricao.analisar(caso, regimes, hoje=hoje)
+            txt = prescricao._render(out)
+            for k in chaves:
+                if k in out:
+                    vistas.add(k)
+                    if out[k] not in txt:
+                        falta.append("%s: %s" % (cid, k))
+            for w in out["avisos"]:
+                if w["texto"] not in txt:
+                    falta.append("%s: aviso art. %s" % (cid, w["artigo"]))
+            for r in out["recusas"]:
+                if r["porque"] not in txt:
+                    falta.append("%s: recusa %s" % (cid, r["chave"]))
+        # Sem isto o check passava no dia em que nenhum caso dourado exercitasse a frase.
+        nunca = [k for k in chaves if k not in vistas]
+        return not falta and not nunca, "fora do texto: %s; nunca exercitadas: %s" % (
+            falta[:6], nunca)
+    _tenta("texto-imprime-todas-as-frases-do-json", _n1)
+
+    # (N2 + armadilha do N1) Um caso de CADUCIDADE a correr fala de caducidade
+    #      (arts. 328.º e 331.º) e de mais nada: nem "reinicia a contagem" (arts.
+    #      325.º/326.º), nem o aviso de pagamento irrepetivel do art. 304.º n.º 2.
+    #      E `confirme_a_categoria_antes_de_pagar`, que cita o art. 304.º n.º 2, nao
+    #      existe em NENHUMA saida de caducidade, corra ou nao o prazo.
+    def _n2():
+        da_prescricao = re.compile(r"\b(303|304|325|326)\.º")
+        extra = [
+            ("sintetico-sem-eventos", {"categoria": DIF, "data_inicio": "2025-01-01"},
+             "2025-02-01"),
+            ("sintetico-com-reconhecimento",
+             {"categoria": DIF, "data_inicio": "2025-01-01",
+              "eventos": [{"tipo": "reconhecimento", "data": "2025-01-15"}]}, "2025-02-01"),
+        ]
+        maus, a_correr = [], 0
+        for cid, caso, hoje in _golden_e(extra):
+            out = prescricao.analisar(caso, regimes, hoje=hoje)
+            if out["mecanismo"] != "caducidade":
+                continue
+            if ("confirme_a_categoria_antes_de_pagar" in out
+                    or "antes_de_pagar_seja_o_que_for" in out):
+                maus.append("%s: traz frase do art. 304.º" % cid)
+            if out["estado"] != "PRAZO_A_CORRER":
+                continue
+            a_correr += 1
+            tudo = json.dumps(out, ensure_ascii=False) + "\n" + prescricao._render(out)
+            m = da_prescricao.search(tudo)
+            if m:
+                maus.append("%s: cita o art. %s" % (cid, m.group(0)))
+            significa = out["o_que_isto_significa"]
+            if "328.º" not in significa or "331.º" not in significa:
+                maus.append("%s: nao explica os arts. 328.º/331.º" % cid)
+        return a_correr >= 2 and not maus, "%d casos a correr; %s" % (a_correr, maus)
+    _tenta("caducidade-a-correr-fala-de-caducidade", _n2)
+
+    # (N5) Um reconhecimento POSTERIOR ao termo de um prazo de caducidade nao pode
+    #      ser descrito como possivelmente impeditivo: o art. 331.º n.º 1 so da
+    #      efeito impeditivo ao acto praticado dentro do prazo. Dentro do prazo, o
+    #      aviso de questao em aberto (art. 331.º n.º 2) mantem-se.
+    def _n5():
+        def corre(data):
+            return prescricao.analisar(
+                {"categoria": DIF, "data_inicio": "2025-01-01",
+                 "eventos": [{"tipo": "reconhecimento", "data": data}]},
+                regimes, hoje="2025-09-01")
+        tarde, a_tempo = corre("2025-08-01"), corre("2025-03-01")
+        dito = " ".join([w["texto"] for w in tarde["avisos"]] + tarde.get("passos", []))
+        # O acto tardio nao impede; se vale como RENUNCIA (art. 330.º n.º 1) fica dito
+        # que e questao por decidir. So no tardio.
+        ok = (["330.º n.º 1" in w["texto"] for w in tarde["avisos"] + a_tempo["avisos"]]
+              == [True, False]
+              and tarde["estado"] == a_tempo["estado"] == "PRAZO_DECORRIDO"
+              and tarde.get("data_termo") == a_tempo.get("data_termo") == "2025-07-01"
+              and [w["artigo"] for w in tarde["avisos"]] == ["331.º n.º 1"]
+              and "IMPECA" not in dito and "possivel efeito impeditivo" not in dito
+              and [w["artigo"] for w in a_tempo["avisos"]] == ["331.º n.º 2"])
+        return ok, "tardio: %s; a tempo: %s" % (
+            [w["artigo"] for w in tarde["avisos"]], [w["artigo"] for w in a_tempo["avisos"]])
+    _tenta("caducidade-reconhecimento-tardio-nao-e-impeditivo", _n5)
+
+    # (N7) `ja_pagou_algo: true` num servico publico essencial nao pode dar a
+    #      resposta do n.º 1 em silencio: a factura paga a menos e o n.º 2. O motor
+    #      avisa e NAO decide (o estado e o termo nao mudam).
+    def _n7():
+        base = {"categoria": SPE, "data_inicio": "2025-01-01"}
+
+        def do_n2(out):
+            return [w["texto"] for w in out["avisos"]
+                    if (w["artigo"] or "").startswith("10.º n.º 2") and DIF in w["texto"]]
+        sim = prescricao.analisar(dict(base, ja_pagou_algo=True), regimes, hoje="2025-02-01")
+        nao = prescricao.analisar(dict(base, ja_pagou_algo=False), regimes, hoje="2025-02-01")
+        omisso = prescricao.analisar(base, regimes, hoje="2025-02-01")
+
+        # Em qualquer prazo de PRESCRICAO, `true` deixa nota: um pagamento pode ser
+        # reconhecimento tacito (art. 325.º n.º 2) e o motor nao o contou. Na
+        # caducidade nao: ali o pagamento e o proprio inicio do prazo.
+        def nota_325(categoria, pagou):
+            out = prescricao.analisar({"categoria": categoria, "data_inicio": "2020-01-01",
+                                       "ja_pagou_algo": pagou}, regimes, hoje="2026-07-27")
+            return len([n for n in out.get("notas", [])
+                        if "ja_pagou_algo" in n and "325.º n.º 2" in n])
+        notas = [nota_325(SPE, True), nota_325("juros", True),
+                 nota_325("juros", False), nota_325(DIF, True)]
+        ok = (notas == [1, 1, 0, 0]
+              and len(do_n2(sim)) == 1 and do_n2(sim)[0] in prescricao._render(sim)
+              and not do_n2(nao) and not do_n2(omisso)
+              and sim["estado"] == nao["estado"] == "PRAZO_A_CORRER"
+              and sim.get("data_termo") == nao.get("data_termo") == "2025-07-01")
+        return ok, "true: %d aviso(s); false: %d; omisso: %d; termo %s/%s; notas %s" % (
+            len(do_n2(sim)), len(do_n2(nao)), len(do_n2(omisso)),
+            sim.get("data_termo"), nao.get("data_termo"), notas)
+    _tenta("ja-pagou-algo-avisa-do-art-10-n-2", _n7)
+
+    # (N10) O que assets/regimes.json diz sobre a escolha da categoria tem de
+    #       chegar ao utilizador VERBATIM, nos tres sitios onde ele olha.
+    def _n10():
+        campos = ("exige_confirmacao", "cuidado", "nota_condicao", "ressalva",
+                  "nota_critica", "nota")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            prescricao.main(["--categorias"])
+        lista = buf.getvalue()
+        falta, n = [], 0
+        for nome, cat in sorted(regimes["categorias"].items()):
+            out = prescricao.analisar({"categoria": nome, "data_inicio": "2020-01-01"},
+                                      regimes, hoje="2026-07-27")
+            no_json = ([x["texto"] for x in out.get("notas_da_categoria", [])]
+                       + [out.get("inicio_da_contagem")])
+            txt = prescricao._render(out)
+            for v in [cat[k] for k in campos if k in cat] + [cat["inicio"]]:
+                n += 1
+                for onde, presente in (("json", v in no_json), ("texto", v in txt),
+                                       ("--categorias", v in lista)):
+                    if not presente:
+                        falta.append("%s/%s: %s" % (nome, onde, v[:30]))
+        return n >= 19 and not falta, "%d textos; em falta: %s" % (n, falta[:6])
+    _tenta("notas-da-categoria-visiveis-verbatim", _n10)
+
+    # (N11) O motor nao aplica o art. 279.º al. e). Tem de o DIZER quando o termo
+    #       cai a um domingo, fora dos `avisos`, e de o declarar como ponto cego.
+    def _n11():
+        dom = prescricao.analisar({"categoria": SPE, "data_inicio": "2025-08-01"},
+                                  regimes, hoje="2025-09-01")
+        seg = prescricao.analisar({"categoria": SPE, "data_inicio": "2025-08-02"},
+                                  regimes, hoje="2025-09-01")
+
+        def do_279(out):
+            return [n for n in out.get("notas", []) if "279.º" in n and "domingo" in n]
+        dia = _dt.date.fromisoformat(dom["data_termo"]).weekday()
+
+        # Logo a seguir ao termo, "decorrido" pode ser falso por forca da al. e): na
+        # segunda-feira tem de vir a ressalva, e um mes depois ja nao. O mesmo para um
+        # reconhecimento feito nessa segunda-feira, seja qual for a data de referencia.
+        def ressalvas(hoje, categoria=SPE, eventos=()):
+            out = prescricao.analisar({"categoria": categoria, "data_inicio": "2025-08-01",
+                                       "eventos": list(eventos)}, regimes, hoje=hoje)
+            return (out["estado"], len([n for n in out["notas"]
+                                        if "279.º" in n and "ainda nao ter decorrido" in n]))
+        na_segunda = [{"tipo": "reconhecimento", "data": "2026-02-02"}]
+        # As duas pontas da janela de 5 dias: 1.º e 5.º dia com ressalva, 6.º sem.
+        perto = [ressalvas("2026-02-02"), ressalvas("2026-02-06"),
+                 ressalvas("2026-02-07"), ressalvas("2026-03-02"),
+                 ressalvas("2026-06-01", SPE, na_segunda),
+                 ressalvas("2026-06-01", DIF, na_segunda)]
+        ok = (perto == [("PRAZO_DECORRIDO", n) for n in (1, 1, 0, 0, 1, 1)]
+              and dom["data_termo"] == "2026-02-01" and dia == 6
+              and len(do_279(dom)) == 1 and do_279(dom)[0] in prescricao._render(dom)
+              and not do_279(seg) and not dom["avisos"]
+              and any("279.º" in b and "domingo" in b for b in oracle.BLIND_SPOTS))
+        return ok, "termo %s weekday=%d notas=%d; segunda-feira: %d notas; perto: %s" % (
+            dom["data_termo"], dia, len(do_279(dom)), len(do_279(seg)), perto)
+    _tenta("termo-ao-domingo-e-assinalado", _n11)
+
+    # (N12) Um erro de ENTRADA na linha de comandos da uma linha em stderr e exit
+    #       2 - sem traceback e sem nada em stdout. E `_parse_data` rejeita
+    #       datetime, que passava por ser subclasse de date.
+    def _n12():
+        maus = []
+        # Ficheiros de caso escritos numa pasta temporaria, apagada no fim.
+        caso_txt = json.dumps({"categoria": SPE, "data_inicio": "2025-01-01"})
+        duplo_txt = ('{"categoria": "%s", "data_inicio": "2025-01-01", "eventos": '
+                     '[{"tipo": "reconhecimento", "data": "2025-05-01"}], "eventos": []}' % SPE)
+        with tempfile.TemporaryDirectory() as tmp:
+            bom, duplo = os.path.join(tmp, "bom.json"), os.path.join(tmp, "duplo.json")
+            for caminho, texto, cod in ((bom, caso_txt, "utf-8-sig"),
+                                        (duplo, duplo_txt, "utf-8")):
+                with io.open(caminho, "w", encoding=cod) as fh:
+                    fh.write(texto)
+            maus.extend(_n12_linha(bom, duplo))
+        try:
+            prescricao._parse_data(_dt.datetime(2025, 1, 1, 12, 0), "data_inicio")
+            maus.append("_parse_data aceitou um datetime")
+        except ValueError:
+            pass
+        return not maus, "; ".join(maus)
+
+    def _n12_linha(bom, duplo):
+        maus = []
+        # Um BOM (o que o PowerShell 5.1 escreve) nao e um erro do utilizador.
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = prescricao.main(["--caso", bom, "--hoje", "2025-02-01", "--json"])
+        if rc != 0 or "2025-07-01" not in out.getvalue():
+            maus.append("ficheiro com BOM: rc=%s" % rc)
+        for rotulo, argv in (
+                ("chave repetida no ficheiro", ["--caso", duplo]),
+                ("--caso com --categoria", ["--caso", bom, "--categoria", "ordinario"]),
+                ("--hoje vazio",
+                 ["--categoria", SPE, "--data-inicio", "2025-01-01", "--hoje", ""]),
+                ("categoria desconhecida",
+                 ["--categoria", "inventada", "--data-inicio", "2025-01-01"]),
+                ("data que nao e ISO", ["--categoria", SPE, "--data-inicio", "01/01/2025"]),
+                ("--hoje que nao e data",
+                 ["--categoria", SPE, "--data-inicio", "2025-01-01", "--hoje", "amanha"]),
+                ("ficheiro que nao existe",
+                 ["--caso", os.path.join(_ROOT, "nao-existe", "caso.json")])):
+            err, out = io.StringIO(), io.StringIO()
+            try:
+                with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+                    rc = prescricao.main(argv)
+            except SystemExit as exc:
+                rc = "SystemExit(%r)" % (exc.code,)
+            except Exception as exc:  # noqa: BLE001 - e exactamente o defeito guardado
+                rc = "excepcao %s" % type(exc).__name__
+            linhas = [ln for ln in err.getvalue().splitlines() if ln.strip()]
+            if rc != 2 or len(linhas) != 1 or out.getvalue().strip():
+                maus.append("%s: rc=%s, %d linha(s) em stderr" % (rotulo, rc, len(linhas)))
+        return maus
+    _tenta("cli-erro-de-entrada-uma-linha-e-exit-2", _n12)
+
+    # Quarta passagem. O percurso normal de uma accao e citacao -> sentenca. O aviso da
+    #      citacao ("a data de termo abaixo assume que o processo ja terminou nessa
+    #      data") ficava na saida depois de a sentenca mudar essa data, e tambem em
+    #      recusas, que nao mostram data nenhuma.
+    def _p4_titulo():
+        def corre(categoria, hoje, *eventos):
+            return prescricao.analisar(
+                {"categoria": categoria, "data_inicio": "2025-01-01",
+                 "eventos": [{"tipo": t, "data": d} for t, d in eventos]},
+                regimes, hoje=hoje)
+
+        def artigos(out):
+            return sorted(w["artigo"] for w in out["avisos"])
+
+        def nota_327(out):
+            return [n for n in out["notas"] if "327.º n.º 1" in n]
+        cit = ("citacao_ou_notificacao", "2025-02-01")
+        tit = "titulo_executivo_superveniente"
+        # sentenca antes do termo calculado: 20 anos, e o aviso fala do titulo
+        cedo = corre(SPE, "2025-09-01", cit, (tit, "2025-03-01"))
+        # sentenca depois do termo calculado: recusa, e a nota diz que o prazo pode
+        # nem ter comecado a correr
+        tarde = corre(SPE, "2026-04-01", cit, (tit, "2026-03-01"))
+        # sem processo indicado nao ha nota nenhuma a dar
+        sem = corre(SPE, "2026-04-01", (tit, "2026-03-01"))
+        # caducidade: recusa com um aviso anterior que tambem falava da "data abaixo"
+        cad = corre(DIF, "2025-04-01", ("reconhecimento", "2025-02-01"),
+                    ("citacao_ou_notificacao", "2025-03-01"))
+        chave = ["titulo_executivo_ou_sentenca_apos_o_prazo"]
+        ok = (cedo["estado"] == "PRAZO_A_CORRER" and cedo["data_termo"] == "2045-03-01"
+              and artigos(cedo) == ["311.º", "327.º n.º 1"]
+              and [r["chave"] for r in tarde["recusas"]] == chave
+              and not tarde["avisos"] and len(nota_327(tarde)) == 1
+              and nota_327(tarde)[0] in prescricao._render(tarde)
+              and [r["chave"] for r in sem["recusas"]] == chave and not nota_327(sem)
+              and cad["estado"] == "RECUSA" and artigos(cad) == ["331.º n.º 2"]
+              and not any("abaixo" in w["texto"]
+                          for o in (cedo, tarde, cad) for w in o["avisos"]))
+        return ok, "cedo %s; tarde %s notas=%d; sem processo notas=%d; caducidade %s" % (
+            artigos(cedo), artigos(tarde), len(nota_327(tarde)), len(nota_327(sem)),
+            artigos(cad))
+    _tenta("avisos-nao-falam-de-uma-data-que-ja-nao-e-a-da-saida", _p4_titulo)
+
+    # Um `data_inicio` posterior a data de referencia: o prazo nao "ainda corre", ainda
+    #      nem comecou. O motor ja o dizia dos eventos futuros; do inicio, nao.
+    def _p4_inicio():
+        def notas(hoje):
+            out = prescricao.analisar({"categoria": SPE, "data_inicio": "2025-06-02"},
+                                      regimes, hoje=hoje)
+            return out["estado"], len([n for n in out["notas"] if "`data_inicio`" in n])
+        antes, no_dia = notas("2025-06-01"), notas("2025-06-02")
+        ok = antes == ("PRAZO_A_CORRER", 1) and no_dia == ("PRAZO_A_CORRER", 0)
+        return ok, "antes: %s; no dia: %s" % (antes, no_dia)
+    _tenta("data-inicio-futura-e-assinalada", _p4_inicio)
+
+    # Quinta passagem. Uma recusa nao pode negar nem calar um titulo que esta no caso:
+    #      um titulo combinado com cada par de outros actos, antes do inicio, dentro do
+    #      prazo e depois dele. Toda a recusa traz o aviso urgente.
+    # Sexta passagem. O check saltava tudo o que nao fosse recusa, e era la que o titulo se
+    #      calava. Agora conta cada caso com titulo, sozinho ou com um ou dois actos, nas
+    #      duas ordens do ficheiro. So uma saida nao precisa do texto urgente: a que ainda
+    #      corre PORQUE o titulo requalificou o prazo. Essa tem de nomear o titulo num aviso
+    #      do art. 311.º.
+    TIT = "titulo_executivo_superveniente"
+    DATAS = ("2024-12-01", "2025-02-01", "2025-09-01", "2025-12-01")
+
+    def _corre_eventos(categoria, eventos, hoje):
+        return prescricao.analisar(
+            {"categoria": categoria, "data_inicio": "2025-01-01",
+             "eventos": [{"tipo": t, "data": d} for t, d in eventos]}, regimes, hoje=hoje)
+
+    def _p5_titulo():
+        outros = [(t, d) for t in sorted(regimes["eventos"]) if t != TIT for d in DATAS]
+        actos = [c for k in (0, 1, 2) for c in itertools.combinations(outros, k)]
+        maus = []
+        vistos = {"RECUSA": 0, "PRAZO_DECORRIDO": 0, "PRAZO_A_CORRER": 0}
+        for categoria, hoje, d_tit, par in itertools.product(
+                (SPE, DIF), ("2025-03-01", "2026-03-01", "2046-06-01"), DATAS, actos):
+            if d_tit > hoje:
+                continue  # ainda nao existe: ver `futuro`, abaixo
+            titulo = ((TIT, d_tit),)
+            out = _corre_eventos(categoria, par + titulo, hoje)
+            vistos[out["estado"]] += 1
+            blob = json.dumps(out, ensure_ascii=False)
+            if out["estado"] == "PRAZO_A_CORRER" and d_tit >= "2025-01-01":
+                dito = any(w["artigo"] == "311.º" and d_tit in w["texto"]
+                           for w in out["avisos"])
+            else:
+                dito = "rocure advogado com urgencia" in blob
+            if (not dito or "nao indica sentenca" in blob
+                    or _corre_eventos(categoria, titulo + par, hoje) != out):
+                maus.append("%s %s titulo %s com %s em %s"
+                            % (out["estado"], categoria, d_tit, par, hoje))
+        # Um titulo posterior a data de referencia ainda nao existe: nao decide nada.
+        futuro = _corre_eventos(SPE, (("citacao_ou_notificacao", "2025-09-01"),
+                                      (TIT, "2026-02-01")), "2025-12-01")
+        chaves = [r["chave"] for r in futuro["recusas"]]
+        ok = (vistos["RECUSA"] > 100 and all(vistos.values()) and not maus
+              and chaves == ["citacao_posterior_ao_termo_calculado"])
+        return ok, "%s; titulo calado: %d %s; titulo futuro: %s" % (
+            vistos, len(maus), maus[:2], chaves)
+    _tenta("recusa-nunca-cala-um-titulo", _p5_titulo)
+
+    # Actos do mesmo dia: a saida INTEIRA tem de ser igual em qualquer ordem do ficheiro.
+    def _p5_ordem():
+        maus, n = [], 0
+        for categoria, dia, quantos in itertools.product((SPE, DIF), DATAS, (2, 3, 4)):
+            for tipos in itertools.combinations(sorted(regimes["eventos"]), quantos):
+                saidas = [_corre_eventos(categoria, [(t, dia) for t in ordem], "2026-03-01")
+                          for ordem in itertools.permutations(tipos)]
+                n += len(saidas)
+                if any(s != saidas[0] for s in saidas):
+                    maus.append("%s %s %s" % (categoria, dia, tipos))
+        return n > 0 and not maus, "%d ordens; diferentes: %d %s" % (n, len(maus), maus[:2])
+    _tenta("ordem-do-ficheiro-nao-muda-a-resposta", _p5_ordem)
+
+    # As duas notas da sexta passagem: texto, datas e fronteira. O check `recusa-nunca-cala-um-titulo`
+    #      so procura o texto urgente: datas trocadas, um "NAO" a menos ou o artigo errado
+    #      passavam-lhe ao lado.
+    INVOCAR = ("o tribunal nao conhece da prescricao de oficio, ela tem de ser invocada "
+               "(art. 303.º). Nesse caso, procure advogado com urgencia.")
+
+    def _p6_anterior():
+        def esperada(titulo):
+            return ("O titulo executivo de %s e anterior ao inicio da contagem (2025-01-01) "
+                    "e NAO altera o termo calculado. Confirme as duas datas" % titulo)
+        maus = []
+        # Um titulo, e dois nas duas ordens do ficheiro: uma nota por titulo, com a data
+        # dele. Com o prazo a correr e com ele decorrido (longe da janela do art. 279.º).
+        for datas in (("2024-12-01",), ("2024-11-05", "2024-12-01"),
+                      ("2024-12-01", "2024-11-05")):
+            for hoje, estado in (("2025-02-01", "PRAZO_A_CORRER"),
+                                 ("2025-08-01", "PRAZO_DECORRIDO")):
+                out = _corre_eventos(SPE, [(TIT, d) for d in datas], hoje)
+                notas, txt = out["notas"], prescricao._render(out)
+                if not (out["estado"] == estado and out["data_termo"] == "2025-07-01"
+                        and len(notas) == len(datas)
+                        and all(n.startswith(esperada(d)) and n.endswith(INVOCAR)
+                                and "nao a ignore" in n and n in txt
+                                for n, d in zip(notas, sorted(datas)))):
+                    maus.append("%s em %s: %s" % (datas, hoje, notas))
+        # No proprio dia do inicio o titulo ja nao e anterior: requalifica, sem esta nota.
+        # (O termo, 2045-01-01, e domingo: fica a nota do art. 279.º, que nao fala dele.)
+        no_dia = _corre_eventos(SPE, [(TIT, "2025-01-01")], "2025-02-01")
+        if (no_dia["data_termo"] != "2045-01-01"
+                or any("titulo executivo" in n for n in no_dia["notas"])):
+            maus.append("no dia do inicio: %s %s" % (no_dia["data_termo"], no_dia["notas"]))
+        return not maus, "; ".join(maus)
+    _tenta("nota-do-titulo-anterior-ao-inicio", _p6_anterior)
+
+    def _p6_requalificado():
+        dois = [(TIT, "2025-03-01"), (TIT, "2025-06-10")]
+        # O reconhecimento separa o termo da data do titulo: sem ele, "titulo + 20 anos" e
+        # o termo em vigor sao o mesmo dia.
+        com_acto = dois + [("reconhecimento", "2030-01-01")]
+        maus = []
+        for eventos, hoje, termo, decorrido in (
+                (dois, "2025-09-01", "2045-06-10", False),
+                (dois, "2045-03-02", "2045-06-10", False),   # ja passou o do 1.º titulo
+                (dois, "2045-06-10", "2045-06-10", False),   # o proprio dia do termo
+                (dois, "2045-06-11", "2045-06-10", True),
+                (com_acto, "2045-06-11", "2050-01-01", False),
+                (com_acto, "2050-01-01", "2050-01-01", False),
+                (com_acto, "2050-01-02", "2050-01-01", True)):
+            esperada = ("O caso tem um titulo executivo (2025-06-10), e o prazo ordinario a "
+                        "que ele sujeitou a divida tambem aparenta ter decorrido, em %s. "
+                        "Confirme a data do titulo" % termo)
+            for ordem in itertools.permutations(eventos):
+                out = _corre_eventos(SPE, ordem, hoje)
+                # `notas` tem de vir VAZIA enquanto corre: procurar so pelo texto deixava
+                # passar uma nota com outra redaccao. Nenhum dos dois termos e domingo.
+                notas = out["notas"]
+                if decorrido:
+                    dela = [n for n in notas if n.startswith(esperada)
+                            and n.endswith(INVOCAR) and "nao a ignore" in n]
+                    ok = (out["estado"] == "PRAZO_DECORRIDO" and len(dela) == 1
+                          and len([n for n in notas if "titulo executivo" in n]) == 1
+                          and dela[0] in prescricao._render(out))
+                else:
+                    ok = out["estado"] == "PRAZO_A_CORRER" and not notas
+                if not ok or out["data_termo"] != termo:
+                    maus.append("%s em %s: %s %s" % (ordem, hoje, out["data_termo"], notas))
+        return not maus, "%d em falta; %s" % (len(maus), maus[:1])
+    _tenta("nota-do-titulo-cujo-prazo-ordinario-passou", _p6_requalificado)
+
     skill = _ler("SKILL.md")
+
+    # A tabela de recusas do SKILL.md tem de dizer o que o motor diz: a linha do titulo
+    # fala da nota do art. 327.º n.º 1, a da citacao tardia fala da invocacao (art.
+    # 303.º), e a do processo nao afirma que falta uma decisao no caso.
+    linhas = {ln.split("`")[1]: ln for ln in skill.splitlines() if ln.startswith("| `")}
+    desacordo = [chave for chave, bate in (
+        ("titulo_executivo_ou_sentenca_apos_o_prazo", lambda ln: "327.º n.º 1" in ln),
+        ("citacao_posterior_ao_termo_calculado", lambda ln: "303.º" in ln),
+        ("processo_judicial_ou_arbitral_sem_decisao_final",
+         lambda ln: ln and "sem decisão final no caso" not in ln),
+    ) if not bate(linhas.get(chave, ""))]
+    check("skill-tabela-de-recusas-concorda-com-o-motor", not desacordo,
+          "em desacordo: %s" % desacordo)
+
     for termo, rotulo in (("303", "art-303"), ("304", "art-304"), ("312", "art-312"),
                           ("328", "art-328")):
         check("skill-explica-%s" % rotulo, termo in skill)
@@ -268,6 +787,41 @@ def correr():
         for m in promessa.finditer(_ler(f)):
             achados.append("%s: %r" % (f, m.group(0)[:70]))
     check("nenhum-documento-promete-aconselhamento", not achados, "; ".join(achados))
+
+    # (N8) O SKILL.md e o que o agente le para montar o ficheiro do `--caso`. O
+    #      esquema que la esta tem de ser o do CODIGO: cada chave do caso, cada tipo
+    #      de evento e cada chave de recusa, pelo nome exacto e entre acentos graves.
+    #      Uma porta de recusa nova que nao chegue ao SKILL.md reprova aqui.
+    nomes = (list(prescricao.CHAVES_DO_CASO) + list(prescricao.CHAVES_DO_EVENTO)
+             + sorted(regimes["eventos"]) + [r[0] for r in prescricao.RECUSAS]) \
+        if hasattr(prescricao, "CHAVES_DO_CASO") else None
+    fora = [n for n in nomes if ("`%s`" % n) not in skill] if nomes else ["(sem CHAVES_DO_CASO)"]
+    check("skill-documenta-o-esquema-do-caso", not fora, "fora do SKILL.md: %s" % fora)
+
+    # (N15) Os banners diziam 26 verificacoes quando o gate tinha 28. A contagem
+    #       esta repetida em nove sitios; cada um e confrontado com a contagem real.
+    #       Este check e o do SKILL.md, que vem a seguir, contam-se a si proprios.
+    total = len(RESULTS) + 2
+    sitios = (
+        ("README.md", r"badge/checks-(\d+)-"),
+        ("README.md", r"alt=\"(\d+) checks\""),
+        ("README.md", r"sweep\.py +# (\d+) checks"),
+        ("README.pt.md", r"badge/verifica%C3%A7%C3%B5es-(\d+)-"),
+        ("README.pt.md", r"alt=\"(\d+) verificações\""),
+        ("README.pt.md", r"sweep\.py +# (\d+) verificações"),
+        (os.path.join("docs", "images", "porreceber-wide-light-1k.svg"),
+         r">(\d+) verificações<"),
+        (os.path.join("docs", "images", "porreceber-wide-dark-1k.svg"),
+         r">(\d+) verificações<"),
+        (os.path.join(".github", "workflows", "gates.yml"), r"Full gate \((\d+) checks\)"),
+    )
+    velhos = []
+    for ficheiro, padrao in sitios:
+        mm = re.search(padrao, _ler(ficheiro))
+        if not mm or int(mm.group(1)) != total:
+            velhos.append("%s diz %s" % (ficheiro, mm.group(1) if mm else "?"))
+    check("documentos-e-banners-contam-os-checks", not velhos,
+          "o sweep tem %d; %s" % (total, "; ".join(velhos)))
 
     # O numero de checks anunciado no SKILL.md tem de bater certo com a realidade.
     # E o check que apanha a documentacao a envelhecer - o defeito que passou
