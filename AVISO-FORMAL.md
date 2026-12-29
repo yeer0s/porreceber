@@ -39,10 +39,16 @@ Em concreto, o utilizador é responsável por:
 - **a decisão** — agir, não agir, pagar, não pagar, invocar ou não invocar.
 
 Esta responsabilidade não é uma formalidade defensiva: é uma consequência
-estrutural. O software corre **inteiramente na máquina do utilizador**, sem rede
-e sem telemetria. Nada é enviado a lado nenhum, ninguém do outro lado vê o caso,
-e portanto ninguém do outro lado o pode validar. A privacidade e a
-responsabilidade são o mesmo facto visto de dois lados.
+estrutural. **Os scripts deste repositório** não fazem chamadas de rede e não têm
+telemetria: não enviam o caso a ninguém. Ninguém do lado deste projecto o vê, e
+portanto ninguém deste lado o pode validar. Perante este projecto, a privacidade
+e a responsabilidade são o mesmo facto visto de dois lados.
+
+**A afirmação acaba nos scripts.** Se usar o `porreceber` como skill dentro de um
+assistente de IA alojado, tudo o que escrever nessa conversa — o credor, os
+valores, as datas — vai para o fornecedor desse assistente, nas condições desse
+fornecedor e não nas deste repositório. Para os factos ficarem na sua máquina,
+corra os scripts você mesmo num terminal, ou use um modelo que corra localmente.
 
 ### 3. O que o resultado significa — e o que não significa
 
@@ -65,7 +71,7 @@ lê-lo mal, e o próprio software di-lo em cada execução.
 - Os textos legais em `assets/law/` vêm de uma **compilação privada** (PGDLisboa).
   Para efeitos legais vale o **Diário da República**.
 - A lei muda. Uma captura tem data. Confirme a versão em vigor.
-- O motor **recusa** nove classes de casos que não consegue modelar. Uma recusa
+- O motor **recusa** catorze classes de casos que não consegue modelar. Uma recusa
   não é uma falha — é a resposta correcta.
 
 ### 5. Sem garantia
@@ -97,10 +103,17 @@ not verify them and cannot. The user is responsible for the dates, for the legal
 characterisation of the debt (the single largest source of error, and one **no
 automated test catches** — it is a declared blind spot), and for the decision.
 
-This follows from the architecture: the software runs **entirely on the user's
-machine**, with no network and no telemetry. Nothing is transmitted, so nobody on
-the other side sees the case — and nobody on the other side can validate it.
-Privacy and responsibility are the same fact seen from two sides.
+This follows from the architecture: **the scripts in this repository** make no
+network calls and have no telemetry, so they send the case to nobody. Nobody on
+this project's side sees it — and nobody on this side can validate it. As far as
+this project is concerned, privacy and responsibility are the same fact seen from
+two sides.
+
+**That claim stops at the scripts.** If you use `porreceber` as a skill inside a
+hosted AI assistant, everything you type into that conversation — the creditor,
+the amounts, the dates — goes to that assistant's provider, under that provider's
+terms, not this repository's. For the facts to stay on your machine, run the
+scripts yourself in a terminal, or use a model that runs locally.
 
 ### 3. What a result means
 
@@ -114,7 +127,7 @@ made in ignorance (art. 304.º n.º 2).
 
 The test corpus is derived from statutory text, not from real judgments. Statute
 in `assets/law/` comes from a private compilation; the *Diário da República* is
-authoritative. Law changes; captures are dated. The engine **refuses** nine
+authoritative. Law changes; captures are dated. The engine **refuses** fourteen
 classes of case it cannot model — a refusal is the correct answer, not a failure.
 
 ### 5. No warranty

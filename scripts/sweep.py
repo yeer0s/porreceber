@@ -628,6 +628,8 @@ def correr():
     #      duas ordens do ficheiro. So uma saida nao precisa do texto urgente: a que ainda
     #      corre PORQUE o titulo requalificou o prazo. Essa tem de nomear o titulo num aviso
     #      do art. 311.º.
+    # Setima passagem. A recusa por `factos` responde antes de ler os eventos, e calava o
+    #      titulo: ver `_p7_factos`, que corre dentro do mesmo check.
     TIT = "titulo_executivo_superveniente"
     DATAS = ("2024-12-01", "2025-02-01", "2025-09-01", "2025-12-01")
 
@@ -635,6 +637,70 @@ def correr():
         return prescricao.analisar(
             {"categoria": categoria, "data_inicio": "2025-01-01",
              "eventos": [{"tipo": t, "data": d} for t, d in eventos]}, regimes, hoje=hoje)
+
+    def _p7_factos():
+        """Recusas por `factos`: devolve a lista do que esta mal (vazia = verde)."""
+        do_titulo = ("titulo_executivo_ou_sentenca_apos_o_prazo",
+                     "titulo_executivo_sobre_prazo_de_caducidade")
+        maus = []
+
+        def corre(chaves, eventos, hoje="2025-10-01", categoria=SPE):
+            out = prescricao.analisar(
+                {"categoria": categoria, "data_inicio": "2025-01-01",
+                 "factos": {k: True for k in chaves},
+                 "eventos": [{"tipo": t, "data": d} for t, d in eventos]}, regimes, hoje=hoje)
+            if (out["estado"] != "RECUSA" or "data_termo" in out
+                    or [r["chave"] for r in out["recusas"]] != sorted(chaves)):
+                maus.append("%s: estado ou recusas mudaram" % (chaves,))
+            return out
+
+        def avisa(out, datas):
+            # Um so aviso, do art. 303.º, com as datas certas e visivel no texto.
+            ws = out["avisos"]
+            return (len(ws) == 1 and ws[0]["artigo"] == "303.º"
+                    and "(%s)" % ", ".join(datas) in ws[0]["texto"]
+                    and "rocure advogado com urgencia" in ws[0]["texto"]
+                    and ws[0]["texto"] in prescricao._render(out))
+
+        tit = (TIT, "2025-02-01")
+        for categoria, (chave, _, _, _) in itertools.product((SPE, DIF), prescricao.RECUSAS):
+            com = corre((chave,), [tit], categoria=categoria)
+            if chave in do_titulo:
+                # A recusa ja e sobre o titulo: ela propria e urgente, e nenhum aviso pode
+                # dizer que o motivo e outro.
+                if com["avisos"] or "rocure advogado com urgencia" not in com["recusas"][0]["porque"]:
+                    maus.append("%s %s: aviso a mais ou recusa sem urgencia" % (categoria, chave))
+            elif not avisa(com, ["2025-02-01"]):
+                maus.append("%s %s: titulo calado" % (categoria, chave))
+            for rotulo, eventos in (
+                    ("sem eventos", []),
+                    ("sem titulo", [("citacao_ou_notificacao", "2025-02-01")]),
+                    ("titulo futuro", [(TIT, "2025-10-02")])):
+                if corre((chave,), eventos, categoria=categoria)["avisos"]:
+                    maus.append("%s %s: aviso com %s" % (categoria, chave, rotulo))
+
+        # Uma recusa sobre o titulo ao lado de outra: o aviso continuaria a ser falso.
+        for chave in do_titulo:
+            if corre(("alta_tensao", chave), [tit])["avisos"]:
+                maus.append("alta_tensao + %s: aviso a mais" % chave)
+        # Dois titulos e um futuro, fora de ordem: so os dois, por data. O do proprio dia conta.
+        varios = [(TIT, "2025-10-02"), (TIT, "2025-10-01"), tit]
+        if not avisa(corre(("alta_tensao",), varios), ["2025-02-01", "2025-10-01"]):
+            maus.append("varios titulos: datas erradas")
+        # A data de referencia tambem pode vir como `date` ou por omissao.
+        for hoje in (_dt.date(2025, 10, 1), None):
+            if not avisa(corre(("alta_tensao",), [tit], hoje=hoje), ["2025-02-01"]):
+                maus.append("hoje=%r: titulo calado" % (hoje,))
+        # Eventos que este caminho sempre ignorou continuam a nao rebentar, e nao escondem o
+        # titulo legivel que vem com eles.
+        estragados = [("inventado", "2025-02-01"), (None, "2025-02-01"), ([], "2025-02-01"),
+                      (TIT, "01/02/2025"), (TIT, "2025-02-30"), (TIT, None), (TIT, 20250201),
+                      (TIT, _dt.datetime(2025, 2, 1, 12, 0))]
+        if corre(("alta_tensao",), estragados)["avisos"]:
+            maus.append("eventos ilegiveis deram aviso")
+        if not avisa(corre(("alta_tensao",), estragados + [tit]), ["2025-02-01"]):
+            maus.append("eventos ilegiveis esconderam o titulo")
+        return maus
 
     def _p5_titulo():
         outros = [(t, d) for t in sorted(regimes["eventos"]) if t != TIT for d in DATAS]
@@ -662,10 +728,11 @@ def correr():
         futuro = _corre_eventos(SPE, (("citacao_ou_notificacao", "2025-09-01"),
                                       (TIT, "2026-02-01")), "2025-12-01")
         chaves = [r["chave"] for r in futuro["recusas"]]
+        por_factos = _p7_factos()
         ok = (vistos["RECUSA"] > 100 and all(vistos.values()) and not maus
-              and chaves == ["citacao_posterior_ao_termo_calculado"])
-        return ok, "%s; titulo calado: %d %s; titulo futuro: %s" % (
-            vistos, len(maus), maus[:2], chaves)
+              and not por_factos and chaves == ["citacao_posterior_ao_termo_calculado"])
+        return ok, "%s; titulo calado: %d %s; titulo futuro: %s; por factos: %d %s" % (
+            vistos, len(maus), maus[:2], chaves, len(por_factos), por_factos[:2])
     _tenta("recusa-nunca-cala-um-titulo", _p5_titulo)
 
     # Actos do mesmo dia: a saida INTEIRA tem de ser igual em qualquer ordem do ficheiro.

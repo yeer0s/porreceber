@@ -248,6 +248,10 @@ RECUSAS = [
 
 RECUSAS_POR_CHAVE = {r[0]: r for r in RECUSAS}
 
+# As recusas cujo motivo E o titulo executivo. O texto delas ja traz o aviso urgente.
+RECUSAS_SOBRE_O_TITULO = ("titulo_executivo_ou_sentenca_apos_o_prazo",
+                          "titulo_executivo_sobre_prazo_de_caducidade")
+
 
 # ---------------------------------------------------------------------- motor
 
@@ -338,6 +342,28 @@ def _avisar_do_titulo(a, titulos):
                 "urgencia." % ", ".join(d.isoformat() for d in titulos), "303.º")
 
 
+def _titulos_legiveis(eventos_brutos, regimes, hoje):
+    """Datas, por ordem, dos titulos que ja existem em `hoje`. Nunca rebenta.
+
+    So serve a recusa por `factos`, que responde antes de os eventos serem validados: ali
+    um evento de tipo desconhecido ou com data invalida e ignorado, e continua a ser.
+    """
+    datas = []
+    for ev in eventos_brutos:
+        tipo = ev["tipo"]
+        if not isinstance(tipo, str) or tipo not in regimes["eventos"]:
+            continue
+        if regimes["eventos"][tipo]["efeito"] != "requalifica_para_ordinario":
+            continue
+        try:
+            data = _parse_data(ev["data"], "evento.data")
+        except ValueError:
+            continue
+        if data <= hoje:
+            datas.append(data)
+    return sorted(datas)
+
+
 def _validar_caso(caso):
     """Forma do caso: chaves conhecidas e contentores do tipo certo. Rebenta, nao ignora."""
     if not isinstance(caso, dict):
@@ -422,6 +448,10 @@ def analisar(caso, regimes=None, hoje=None):
     mec = regimes["mecanismos"][cat["mecanismo"]]
 
     if a.recusado:
+        # Se uma das recusas ja e sobre o titulo, o texto dela manda procurar advogado com
+        # urgencia, e o aviso ("a recusa acima e por outro motivo") seria falso.
+        if not any(r["chave"] in RECUSAS_SOBRE_O_TITULO for r in a.recusas):
+            _avisar_do_titulo(a, _titulos_legiveis(eventos_brutos, regimes, hoje))
         return _saida(caso, cat, mec, a, None, None, None, hoje, regimes)
 
     # ---- 2. prazo base -------------------------------------------------------

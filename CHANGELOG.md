@@ -4,6 +4,25 @@ Movido do `SKILL.md` em 2026-12-29, para que o skill carregue instruções e nã
 história. A contagem actual (categorias, portas de recusa, casos dourados,
 verificações) vive na secção «Estado» do `SKILL.md`, onde o gate a confere.
 
+## Por publicar — sétima passagem, 2026-12-29
+
+Nenhum prazo, data de termo, estado ou porta de recusa mudou. Há um aviso a mais,
+num só caminho.
+
+- **Título calado por uma recusa vinda de `factos`.** Essa recusa responde antes de ler
+  os eventos, e um título executivo no caso ficava por dizer. Sai agora com ela o
+  aviso urgente do art. 303.º, com as datas dos títulos que já existem na data de
+  referência. Quando uma das recusas já é sobre o título, o aviso não sai: o texto
+  dela já manda procurar advogado com urgência. Eventos ilegíveis continuam a ser
+  ignorados neste caminho.
+- **Testes:** `recusa-nunca-cala-um-titulo` cobre agora todas as chaves de `factos`. O
+  limite «sem `factos`», declarado na sexta passagem, deixou de existir.
+- **`AVISO-FORMAL.md`:** são catorze as classes de recusa, não nove. A secção 2 dizia
+  que nada é enviado a lado nenhum; isso só vale para os scripts. O que se escreve num
+  assistente de IA alojado vai para o fornecedor desse assistente.
+
+Estado: 14 portas de recusa, 39 casos dourados, 46 verificações.
+
 ## Por publicar — sexta passagem, 2026-12-29
 
 Nenhum prazo, data de termo, estado, aviso ou porta de recusa mudou. Há duas notas novas.
