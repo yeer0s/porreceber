@@ -221,9 +221,14 @@ motor a partir dos `eventos`.
 | `citacao_posterior_ao_termo_calculado` | citação feita **depois** da data calculada | a prescrição tem-se por interrompida cinco dias depois de a citação ser *requerida*; o caso só tem a data em que foi feita. Se a prescrição se completou, tem ainda de ser invocada (art. 303.º) | 323.º n.º 2 |
 | `titulo_executivo_sobre_prazo_de_caducidade` | título executivo, não anterior ao início, sobre prazo de **caducidade** | o art. 311.º n.º 1 é regra da prescrição; o motor não requalifica um prazo de caducidade | 311.º n.º 1 |
 
-Quando o motor recusa a partir dos `eventos` e o caso tem um título executivo que
-já existe na data de referência, a saída diz sempre «procure advogado com
-urgência». Transmita-o em primeiro lugar.
+Quando o motor recusa — a partir dos `eventos` ou a partir de `factos` — e o caso
+tem um título executivo com data legível que já existe na data de referência, a
+saída diz sempre «procure advogado com urgência». Transmita-o em primeiro lugar. Na
+recusa a partir de `factos`, a frase vem no texto da própria recusa, quando ela é
+sobre o título, ou num aviso ao lado dela; esse aviso cita o art. 303.º num prazo de
+prescrição e o art. 333.º num prazo de caducidade, e não diz se a matéria está na
+disponibilidade das partes. Nesse caminho, um título com data ilegível ou posterior
+à data de referência não entra no aviso: sai uma nota a dizer que não foi considerado.
 
 ## Como se sabe que está certo
 
@@ -235,7 +240,7 @@ python scripts/oracle.py --mutation-test   # prova que o crosscheck detecta arit
 python scripts/oracle.py --blind-spots     # o que este motor NÃO cobre
 python scripts/sweep.py --self-test        # prova que o gate sabe falhar e voltar a passar
 python scripts/mutants.py                  # mutantes contra os invariantes de produto
-python scripts/sweep.py                    # 46 verificações
+python scripts/sweep.py                    # 47 verificações
 python scripts/offline_audit.py            # auditoria estática: os scripts não têm caminho para a rede
 ```
 
@@ -300,7 +305,7 @@ República.** O gate falha se algum regime citar um artigo que não esteja nas c
 ## Estado
 
 12 categorias, 3 mecanismos, **14 portas de recusa**, **39 casos dourados**,
-**46 verificações**, e uma verificação que falha se este ficheiro desactualizar
+**47 verificações**, e uma verificação que falha se este ficheiro desactualizar
 a contagem. O histórico de versões, com os defeitos que cada revisão encontrou,
 está em [`CHANGELOG.md`](CHANGELOG.md).
 

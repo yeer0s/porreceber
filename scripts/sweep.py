@@ -628,6 +628,8 @@ def correr():
     #      duas ordens do ficheiro. So uma saida nao precisa do texto urgente: a que ainda
     #      corre PORQUE o titulo requalificou o prazo. Essa tem de nomear o titulo num aviso
     #      do art. 311.º.
+    # Setima passagem. A recusa por `factos` responde antes de ler os eventos, e calava o
+    #      titulo: ver `_p7_factos`, que corre dentro do mesmo check.
     TIT = "titulo_executivo_superveniente"
     DATAS = ("2024-12-01", "2025-02-01", "2025-09-01", "2025-12-01")
 
@@ -635,6 +637,118 @@ def correr():
         return prescricao.analisar(
             {"categoria": categoria, "data_inicio": "2025-01-01",
              "eventos": [{"tipo": t, "data": d} for t, d in eventos]}, regimes, hoje=hoje)
+
+    def _p7_factos():
+        """Recusas por `factos`: devolve a lista do que esta mal (vazia = verde)."""
+        do_titulo = ("titulo_executivo_ou_sentenca_apos_o_prazo",
+                     "titulo_executivo_sobre_prazo_de_caducidade")
+        maus = []
+
+        def corre(chaves, eventos, hoje="2025-10-01", categoria=SPE):
+            out = prescricao.analisar(
+                {"categoria": categoria, "data_inicio": "2025-01-01",
+                 "factos": {k: True for k in chaves},
+                 "eventos": [{"tipo": t, "data": d} for t, d in eventos]}, regimes, hoje=hoje)
+            if (out["estado"] != "RECUSA" or "data_termo" in out
+                    or [r["chave"] for r in out["recusas"]] != sorted(chaves)):
+                maus.append("%s: estado ou recusas mudaram" % (chaves,))
+            return out
+
+        # O texto INTEIRO do aviso, escrito aqui e nao copiado do motor: trocar o artigo,
+        # perder um "nao" ou apagar "Nao ignore uma execucao" reprova. A caducidade tem
+        # o seu texto (art. 333.º, aplicavel por forca do art. 298.º n.º 2); o art. 303.º
+        # e regra da prescricao. Nenhum dos dois diz se a materia e disponivel.
+        abertura = ("O caso indica sentenca transitada em julgado ou outro titulo executivo "
+                    "(%s). A recusa acima e por outro motivo e NAO lhe retira importancia")
+        esperado = {
+            SPE: ("303.º", abertura + ": se a prescricao nao foi invocada no processo (art. "
+                  "303.º), o decurso do prazo pode ja nao ser oponivel. Nao ignore uma "
+                  "execucao. Procure advogado com urgencia."),
+            DIF: ("333.º", abertura + ". A caducidade so tem de ser invocada se a materia "
+                  "estiver na disponibilidade das partes (art. 333.º n.º 2); se nao estiver, "
+                  "o tribunal aprecia-a oficiosamente (n.º 1). O motor nao decide que efeito "
+                  "tem o titulo. Nao ignore uma execucao. Procure advogado com urgencia."),
+        }
+        futuro_nota = ("O evento 'titulo_executivo_superveniente' tem data %s, posterior a "
+                       "data de referencia (2025-10-01). Nessa data ainda nao tinha acontecido "
+                       "e NAO foi considerado no calculo.")
+        ilegivel_nota = ("O caso indica uma sentenca transitada em julgado ou outro titulo "
+                         "executivo cuja data nao foi possivel ler. Esse titulo NAO foi "
+                         "considerado. Confirme a data do titulo (AAAA-MM-DD).")
+
+        def avisa(out, datas, categoria=SPE):
+            # Um so aviso, do artigo do mecanismo, com o texto exacto e visivel no texto.
+            artigo, molde = esperado[categoria]
+            ws = out["avisos"]
+            return (len(ws) == 1 and ws[0]["artigo"] == artigo
+                    and ws[0]["texto"] == molde % ", ".join(datas)
+                    and ws[0]["texto"] in prescricao._render(out))
+
+        def notas_sao(out, notas):
+            # Conjunto EXACTO de notas, cada uma visivel numa linha `  * ` do texto.
+            linhas = [ln[4:] for ln in prescricao._render(out).splitlines()
+                      if ln.startswith("  * ")]
+            return out["notas"] == list(notas) and all(n in linhas for n in notas)
+
+        tit = (TIT, "2025-02-01")
+        for categoria, (chave, _, _, _) in itertools.product((SPE, DIF), prescricao.RECUSAS):
+            com = corre((chave,), [tit], categoria=categoria)
+            if chave in do_titulo:
+                # A recusa ja e sobre o titulo: ela propria e urgente, e nenhum aviso pode
+                # dizer que o motivo e outro.
+                if com["avisos"] or "rocure advogado com urgencia" not in com["recusas"][0]["porque"]:
+                    maus.append("%s %s: aviso a mais ou recusa sem urgencia" % (categoria, chave))
+            elif not avisa(com, ["2025-02-01"], categoria):
+                maus.append("%s %s: titulo calado ou aviso errado" % (categoria, chave))
+            if not notas_sao(com, []):
+                maus.append("%s %s: nota a mais com titulo legivel" % (categoria, chave))
+            # Um titulo que fica de fora nao da aviso, mas nunca sai em silencio: futuro,
+            # a nota do caminho dos `eventos`; data ilegivel, uma nota que nao repete o valor.
+            for rotulo, eventos, notas in (
+                    ("sem eventos", [], []),
+                    ("sem titulo", [("citacao_ou_notificacao", "2025-02-01")], []),
+                    ("titulo futuro", [(TIT, "2025-10-02")], [futuro_nota % "2025-10-02"]),
+                    ("titulo ilegivel", [(TIT, "2025-02-30")], [ilegivel_nota])):
+                out = corre((chave,), eventos, categoria=categoria)
+                if out["avisos"] or not notas_sao(out, notas):
+                    maus.append("%s %s: com %s, avisos %d, notas %s"
+                                % (categoria, chave, rotulo, len(out["avisos"]), out["notas"]))
+                if rotulo == "titulo ilegivel" and "2025-02-30" in json.dumps(out):
+                    maus.append("%s %s: a nota repete a data ilegivel" % (categoria, chave))
+
+        # Uma recusa sobre o titulo ao lado de outra: o aviso continuaria a ser falso.
+        for chave in do_titulo:
+            if corre(("alta_tensao", chave), [tit])["avisos"]:
+                maus.append("alta_tensao + %s: aviso a mais" % chave)
+        # Dois titulos e um futuro, fora de ordem: so os dois, por data, e uma nota do
+        # futuro. O do proprio dia conta. Nas duas categorias.
+        varios = [(TIT, "2025-10-02"), (TIT, "2025-10-01"), tit]
+        for categoria in (SPE, DIF):
+            out = corre(("alta_tensao",), varios, categoria=categoria)
+            if (not avisa(out, ["2025-02-01", "2025-10-01"], categoria)
+                    or not notas_sao(out, [futuro_nota % "2025-10-02"])):
+                maus.append("%s varios titulos: datas ou notas erradas" % categoria)
+        # A data de referencia tambem pode vir como `date` ou por omissao.
+        for hoje in (_dt.date(2025, 10, 1), None):
+            if not avisa(corre(("alta_tensao",), [tit], hoje=hoje), ["2025-02-01"]):
+                maus.append("hoje=%r: titulo calado" % (hoje,))
+        # Eventos estragados continuam a nao rebentar e nao escondem o titulo legivel que
+        # vem com eles. Os de tipo desconhecido sao ignorados; os cinco TITULOS de data
+        # ilegivel dao UMA nota, sem repetir nenhum dos valores recebidos.
+        estragados = [("inventado", "2025-02-01"), (None, "2025-02-01"), ([], "2025-02-01"),
+                      (TIT, "01/02/2025"), (TIT, "2025-02-30"), (TIT, None), (TIT, 20250201),
+                      (TIT, _dt.datetime(2025, 2, 1, 12, 0))]
+        so_estragados = corre(("alta_tensao",), estragados)
+        if so_estragados["avisos"] or not notas_sao(so_estragados, [ilegivel_nota]):
+            maus.append("eventos ilegiveis: avisos %d, notas %s"
+                        % (len(so_estragados["avisos"]), so_estragados["notas"]))
+        if any(v in " ".join(so_estragados["notas"])
+               for v in ("01/02/2025", "2025-02-30", "20250201", "12:00")):
+            maus.append("eventos ilegiveis: nota repete o valor recebido")
+        com_bom = corre(("alta_tensao",), estragados + [tit])
+        if not avisa(com_bom, ["2025-02-01"]) or not notas_sao(com_bom, [ilegivel_nota]):
+            maus.append("eventos ilegiveis esconderam o titulo ou perderam a nota")
+        return maus
 
     def _p5_titulo():
         outros = [(t, d) for t in sorted(regimes["eventos"]) if t != TIT for d in DATAS]
@@ -662,10 +776,11 @@ def correr():
         futuro = _corre_eventos(SPE, (("citacao_ou_notificacao", "2025-09-01"),
                                       (TIT, "2026-02-01")), "2025-12-01")
         chaves = [r["chave"] for r in futuro["recusas"]]
+        por_factos = _p7_factos()
         ok = (vistos["RECUSA"] > 100 and all(vistos.values()) and not maus
-              and chaves == ["citacao_posterior_ao_termo_calculado"])
-        return ok, "%s; titulo calado: %d %s; titulo futuro: %s" % (
-            vistos, len(maus), maus[:2], chaves)
+              and not por_factos and chaves == ["citacao_posterior_ao_termo_calculado"])
+        return ok, "%s; titulo calado: %d %s; titulo futuro: %s; por factos: %d %s" % (
+            vistos, len(maus), maus[:2], chaves, len(por_factos), por_factos[:2])
     _tenta("recusa-nunca-cala-um-titulo", _p5_titulo)
 
     # Actos do mesmo dia: a saida INTEIRA tem de ser igual em qualquer ordem do ficheiro.
@@ -787,6 +902,34 @@ def correr():
         for m in promessa.finditer(_ler(f)):
             achados.append("%s: %r" % (f, m.group(0)[:70]))
     check("nenhum-documento-promete-aconselhamento", not achados, "; ".join(achados))
+
+    # O AVISO-FORMAL.md conta as portas de recusa por extenso, em PT e EN ("nove" ficou
+    # la quando ja eram catorze), e diz que a promessa de privacidade acaba nos scripts.
+    # A contagem e confrontada com len(prescricao.RECUSAS); as duas frases tem de existir.
+    por_extenso = {
+        "pt": dict(zip(("um uma dois duas tres três quatro cinco seis sete oito nove dez "
+                        "onze doze treze catorze quatorze quinze dezasseis dezassete "
+                        "dezoito dezanove vinte").split(),
+                       (1, 1, 2, 2, 3, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14, 15,
+                        16, 17, 18, 19, 20))),
+        "en": dict(zip(("one two three four five six seven eight nine ten eleven twelve "
+                        "thirteen fourteen fifteen sixteen seventeen eighteen nineteen "
+                        "twenty").split(), range(1, 21))),
+    }
+    aviso_formal = _ler("AVISO-FORMAL.md")
+    mal_contado = []
+    for lingua, padrao in (("pt", r"\*\*recusa\*\*\s+(\w+)\s+classes"),
+                           ("en", r"\*\*refuses\*\*\s+(\w+)\s+classes")):
+        mm = re.search(padrao, aviso_formal)
+        palavra = mm.group(1).lower() if mm else None
+        if por_extenso[lingua].get(palavra) != len(prescricao.RECUSAS):
+            mal_contado.append("%s diz %s" % (lingua, palavra or "?"))
+    sem_frase = [f for f in ("**A afirmação acaba nos scripts.**",
+                             "**That claim stops at the scripts.**") if f not in aviso_formal]
+    check("aviso-formal-conta-as-recusas-e-limita-a-privacidade",
+          not mal_contado and not sem_frase,
+          "o motor tem %d recusas; %s; frases em falta: %s"
+          % (len(prescricao.RECUSAS), "; ".join(mal_contado), sem_frase))
 
     # (N8) O SKILL.md e o que o agente le para montar o ficheiro do `--caso`. O
     #      esquema que la esta tem de ser o do CODIGO: cada chave do caso, cada tipo

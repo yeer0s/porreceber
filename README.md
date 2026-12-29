@@ -13,7 +13,7 @@
   <a href="#licença--licence"><img src="https://img.shields.io/badge/licence-MIT-blue.svg" alt="MIT"></a>
   <img src="https://img.shields.io/badge/dependencies-0-brightgreen.svg" alt="zero dependencies">
   <img src="https://img.shields.io/badge/network-none-brightgreen.svg" alt="the scripts make no network calls">
-  <img src="https://img.shields.io/badge/checks-46-brightgreen.svg" alt="46 checks">
+  <img src="https://img.shields.io/badge/checks-47-brightgreen.svg" alt="47 checks">
   <img src="https://img.shields.io/badge/statute-39%20articles%20verbatim-informational.svg" alt="statute: 39 Código Civil articles captured verbatim">
 </p>
 
@@ -154,7 +154,7 @@ python scripts/oracle.py --blind-spots     # what this engine does NOT cover
 python scripts/sweep.py --self-test        # proves the gate can fail and recover
 python scripts/mutants.py                  # 10 mutants against the product invariants
 python scripts/offline_audit.py            # static audit: the scripts have no network path
-python scripts/sweep.py                    # 46 checks
+python scripts/sweep.py                    # 47 checks
 ```
 
 - **Two independent implementations.** `prescricao.py` adds months to the
