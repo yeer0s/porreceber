@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Prove the offline guarantee, statically, from the AST.
 
-The README claims this project makes zero network calls, spawns no processes and
-executes no dynamic code. That is the main reason to trust it with a tax return,
-so it is checked rather than asserted — and checked here, in the repo, so a
-reader can run it themselves instead of taking a CI badge on faith.
+The README claims the scripts in this repository make zero network calls, spawn
+no processes and execute no dynamic code. That is the main reason to trust them
+with the facts of a debt, so it is checked rather than asserted — and checked
+here, in the repo, so a reader can run it themselves instead of taking a CI
+badge on faith.
 
 WHAT THIS DOES NOT PROVE. It is a static audit, not a sandbox. It catches the
 accidental and the obvious: a networking import, a shell-out, a dynamic import,
@@ -26,6 +27,7 @@ Exit 0 = clean.
 import argparse
 import ast
 import os
+import shutil
 import sys
 import tempfile
 
@@ -52,10 +54,22 @@ FORBIDDEN_CALLS = {"eval", "exec", "__import__"}
 # os.system("curl ... http://host") passed the audit with zero findings — and
 # would ALSO evade the CI socket-blocking job, because it spawns a separate
 # process rather than opening a socket in this interpreter.
+#
+# Extended 2026-12-29. Three holes, each with a probe in --selftest:
+#   - the PATH-searching exec/spawn variants (os.execvp, os.execlp, os.execvpe,
+#     os.execlpe, os.spawnlp, ...) were missing while their siblings were listed;
+#   - `from importlib import import_module` passed: only `import importlib` and
+#     the dotted call were checked, never the from-import;
+#   - an alias defeated the member check: `import os as o; o.system(...)` and
+#     `from os import system` both passed, because the check compared the
+#     literal name `os`.
 FORBIDDEN_ATTRS = {
-    ("os", "system"), ("os", "popen"), ("os", "spawnl"), ("os", "spawnv"),
-    ("os", "spawnve"), ("os", "execl"), ("os", "execv"), ("os", "execve"),
-    ("os", "fork"), ("os", "posix_spawn"), ("os", "startfile"),
+    ("os", "system"), ("os", "popen"), ("os", "startfile"),
+    ("os", "execl"), ("os", "execle"), ("os", "execlp"), ("os", "execlpe"),
+    ("os", "execv"), ("os", "execve"), ("os", "execvp"), ("os", "execvpe"),
+    ("os", "spawnl"), ("os", "spawnle"), ("os", "spawnlp"), ("os", "spawnlpe"),
+    ("os", "spawnv"), ("os", "spawnve"), ("os", "spawnvp"), ("os", "spawnvpe"),
+    ("os", "fork"), ("os", "forkpty"), ("os", "posix_spawn"), ("os", "posix_spawnp"),
     ("importlib", "import_module"), ("subprocess", "run"), ("subprocess", "Popen"),
     ("shutil", "which"), ("platform", "popen"),
 }
@@ -63,9 +77,13 @@ FORBIDDEN_MODULES_ATTR_ONLY = {"importlib"}
 
 
 class Auditor(ast.NodeVisitor):
-    def __init__(self, path):
+    def __init__(self, path, aliases=None):
         self.path = path
         self.findings = []
+        # local name -> real module name, for `import os as o`. Collected over the
+        # whole file BEFORE visiting, so an import placed after its use (inside a
+        # function, at the bottom of the module) is still resolved.
+        self.aliases = aliases or {}
 
     def _flag(self, node, what):
         self.findings.append((self.path, node.lineno, what))
@@ -80,22 +98,52 @@ class Auditor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_ImportFrom(self, node):
-        root = (node.module or "").split(".")[0]
+        module = node.module or ""
+        root = module.split(".")[0]
         if root in FORBIDDEN_MODULES:
             self._flag(node, "imports from '%s'" % node.module)
+        # `from importlib import import_module`, `from importlib import util`, ...
+        if root in FORBIDDEN_MODULES_ATTR_ONLY:
+            self._flag(node, "imports from '%s' (dynamic import surface)" % node.module)
+        # `from os import system`, also `... as s`, and `from os import *`, which
+        # brings every forbidden member into scope under its bare name.
+        for alias in node.names:
+            if (module, alias.name) in FORBIDDEN_ATTRS:
+                self._flag(node, "imports %s.%s — shells out or imports by name"
+                           % (module, alias.name))
+            elif alias.name == "*" and any(m == module for m, _ in FORBIDDEN_ATTRS):
+                self._flag(node, "star-imports '%s', which exposes forbidden members"
+                           % module)
         self.generic_visit(node)
 
     def visit_Call(self, node):
         # A BARE name: eval(...). obj.eval() is somebody else's method.
         if isinstance(node.func, ast.Name) and node.func.id in FORBIDDEN_CALLS:
             self._flag(node, "calls builtin %s()" % node.func.id)
-        # A dotted call: os.system(...), importlib.import_module(...).
-        if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
-            pair = (node.func.value.id, node.func.attr)
-            if pair in FORBIDDEN_ATTRS:
-                self._flag(node, "calls %s.%s() — shells out or imports by name"
-                           % pair)
         self.generic_visit(node)
+
+    def visit_Attribute(self, node):
+        # A dotted REFERENCE: os.system, importlib.import_module — called or not.
+        # `run = os.system; run(...)` never has a dotted call to find. The module
+        # name is resolved through the alias table, so `o.system` with
+        # `import os as o` is the same finding as `os.system`.
+        if isinstance(node.value, ast.Name):
+            real = self.aliases.get(node.value.id, node.value.id)
+            if (real, node.attr) in FORBIDDEN_ATTRS:
+                via = "" if real == node.value.id else " (as '%s')" % node.value.id
+                self._flag(node, "uses %s.%s%s — shells out or imports by name"
+                           % (real, node.attr, via))
+        self.generic_visit(node)
+
+
+def _aliases(tree):
+    found = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.asname:
+                    found[alias.asname] = alias.name
+    return found
 
 
 def audit(directory):
@@ -109,7 +157,7 @@ def audit(directory):
             path = os.path.join(root, f)
             with open(path, encoding="utf-8") as fh:
                 tree = ast.parse(fh.read(), filename=path)
-            a = Auditor(os.path.relpath(path, os.path.dirname(directory)))
+            a = Auditor(os.path.relpath(path, os.path.dirname(directory)), _aliases(tree))
             a.visit(tree)
             findings.extend(a.findings)
     return findings
@@ -129,6 +177,21 @@ def selftest():
         ("import os\nos.popen('nc h 443')", "os.popen shell-out"),
         ("import importlib\nimportlib.import_module('socket')", "importlib by name"),
         ("import os\nos.execv('/bin/sh', [])", "os.execv"),
+        # Added 2026-12-29 — every one of these passed the audit before.
+        ("import os\nos.execvp('sh', ['sh'])", "os.execvp"),
+        ("import os\nos.execlp('sh', 'sh')", "os.execlp"),
+        ("import os\nos.execvpe('sh', ['sh'], {})", "os.execvpe"),
+        ("import os\nos.execlpe('sh', 'sh', {})", "os.execlpe"),
+        ("import os\nos.spawnlp(os.P_WAIT, 'sh', 'sh')", "os.spawnlp"),
+        ("from importlib import import_module\nimport_module('socket')",
+         "from importlib import"),
+        ("from importlib import util", "from importlib (submodule)"),
+        ("import os as o\no.system('curl http://x')", "aliased os.system"),
+        ("def f():\n    o.popen('nc h 443')\nimport os as o", "alias imported after use"),
+        ("from os import system\nsystem('curl http://x')", "from os import system"),
+        ("from os import popen as p\np('nc h 443')", "from os import .. as"),
+        ("from os import *\nsystem('curl http://x')", "from os import *"),
+        ("import os\nrun = os.system\nrun('curl http://x')", "os.system, not called"),
     ]
     benign = [
         ("import re\nR = re.compile('x')", "re.compile must NOT trip it"),
@@ -136,23 +199,36 @@ def selftest():
         ("import json, hashlib, decimal", "stdlib offline modules are fine"),
         ("import os\np = os.path.join('a','b')", "os.path must NOT trip it"),
         ("import os\nos.walk('.')", "os.walk must NOT trip it"),
+        ("import os as o\np = o.path.join('a','b')", "aliased os.path must NOT trip it"),
+        ("from os import path\nfrom os.path import join", "from os import path is fine"),
+        ("import datetime as _dt\nd = _dt.date.today()", "an alias alone must NOT trip it"),
+        ("class S:\n    def system(self): pass\nS().system()", "obj.system() must NOT trip it"),
     ]
     failures = 0
     tmp = tempfile.mkdtemp()
-    pkg = os.path.join(tmp, "scripts")
-    os.makedirs(pkg, exist_ok=True)
-    for src, label in cases:
+    # The temp dir used to be left behind on every run. It is removed in a
+    # `finally`, so a probe that crashes the audit still cleans up after itself.
+    try:
+        pkg = os.path.join(tmp, "scripts")
+        os.makedirs(pkg, exist_ok=True)
         p = os.path.join(pkg, "probe.py")
-        open(p, "w", encoding="utf-8").write(src + "\n")
-        caught = bool(audit(pkg))
-        print("  %-22s %s" % (label, "caught" if caught else "SURVIVED"))
-        failures += 0 if caught else 1
-    for src, label in benign:
-        p = os.path.join(pkg, "probe.py")
-        open(p, "w", encoding="utf-8").write(src + "\n")
-        tripped = bool(audit(pkg))
-        print("  %-22s %s" % (label, "FALSE POSITIVE" if tripped else "ok"))
-        failures += 1 if tripped else 0
+        for src, label in cases:
+            with open(p, "w", encoding="utf-8") as fh:
+                fh.write(src + "\n")
+            caught = bool(audit(pkg))
+            print("  %-28s %s" % (label, "caught" if caught else "SURVIVED"))
+            failures += 0 if caught else 1
+        for src, label in benign:
+            with open(p, "w", encoding="utf-8") as fh:
+                fh.write(src + "\n")
+            tripped = bool(audit(pkg))
+            print("  %-28s %s" % (label, "FALSE POSITIVE" if tripped else "ok"))
+            failures += 1 if tripped else 0
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    if os.path.exists(tmp):
+        print("  temp dir NOT removed: %s" % tmp)
+        failures += 1
     print("=" * 60)
     print("SELF-TEST: %s" % ("PASS" if not failures else "FAIL (%d)" % failures))
     return 0 if not failures else 1

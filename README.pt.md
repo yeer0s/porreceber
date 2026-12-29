@@ -1,6 +1,6 @@
 <p align="center">
-  <img src="docs/images/porreceber-wide-light-1k.svg#gh-light-mode-only" alt="porreceber" width="640">
-  <img src="docs/images/porreceber-wide-dark-1k.svg#gh-dark-mode-only" alt="porreceber" width="640">
+  <img src="docs/images/porreceber-wide-light-1k.svg#gh-light-mode-only" alt="Banner do porreceber: um envelope fechado com um mostrador de relógio no lugar do selo. Prescrição e caducidade de dívidas em Portugal, texto legal capturado verbatim, zero dependências, sem rede. O prazo não extingue a dívida: cria a faculdade de recusar, e ela tem de ser invocada." width="640">
+  <img src="docs/images/porreceber-wide-dark-1k.svg#gh-dark-mode-only" alt="Banner do porreceber, versão escura: um envelope fechado com um mostrador de relógio no lugar do selo. Prescrição e caducidade de dívidas em Portugal, texto legal capturado verbatim, zero dependências, sem rede. O prazo não extingue a dívida: cria a faculdade de recusar, e ela tem de ser invocada." width="640">
 </p>
 
 <p align="center">
@@ -12,8 +12,8 @@
 <p align="center">
   <img src="https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg" alt="MIT">
   <img src="https://img.shields.io/badge/depend%C3%AAncias-0-brightgreen.svg" alt="zero dependências">
-  <img src="https://img.shields.io/badge/rede-nenhuma-brightgreen.svg" alt="sem rede">
-  <img src="https://img.shields.io/badge/verifica%C3%A7%C3%B5es-28-brightgreen.svg" alt="28 verificações">
+  <img src="https://img.shields.io/badge/rede-nenhuma-brightgreen.svg" alt="os scripts não fazem chamadas de rede">
+  <img src="https://img.shields.io/badge/verifica%C3%A7%C3%B5es-46-brightgreen.svg" alt="46 verificações">
 </p>
 
 <p align="center">
@@ -63,10 +63,15 @@ python scripts/prescricao.py --categoria servico_publico_essencial --data-inicio
 ```
 
 ```bash
-python scripts/prescricao.py --categorias   # os 12 regimes modelados
+python scripts/prescricao.py --categorias   # os 12 regimes modelados, e o que cada um exige
 python scripts/prescricao.py --recusas      # o que recusa analisar, e ao abrigo de que artigo
-python scripts/prescricao.py --caso caso.json --json
+python scripts/prescricao.py --caso caso.json --json   # caso com eventos; esquema no SKILL.md
 ```
+
+Um ficheiro de caso só pode ter `categoria`, `data_inicio`, `eventos`, `factos` e
+`ja_pagou_algo`. Tudo o resto — uma chave mal escrita, uma lista onde devia estar
+um objecto — é erro (uma linha em stderr, código de saída 2), nunca ignorado em
+silêncio: um `eventos` que desaparecia transformava «ainda corre» em «decorreu».
 
 ## A distinção que quase todas as ferramentas erram
 
@@ -108,6 +113,9 @@ que a obriga. Isto é a funcionalidade:
 | força maior ou dolo | só nos últimos três meses do prazo | 321.º |
 | acção judicial sobre prazo de **caducidade** | o art. 328.º não exclui o **impedimento** | 331.º n.º 1 |
 | título executivo obtido **depois** do prazo | caso julgado consolidado; «pode invocar» levaria a ignorar uma execução | 303.º |
+| citação ou arbitragem, sem se saber quando transitou a decisão final, e a data calculada já passou | o novo prazo não começa a correr enquanto não transitar a decisão que ponha termo ao processo; o motor não sabe quando foi | 327.º n.º 1 |
+| citação feita **depois** da data calculada | a prescrição tem-se por interrompida cinco dias depois de a citação ser *requerida*; o caso só tem a data em que foi feita | 323.º n.º 2 |
+| título executivo sobre prazo de **caducidade** | o art. 311.º n.º 1 é regra da prescrição; o motor não requalifica um prazo de caducidade | 311.º n.º 1 |
 
 Uma ferramenta que responde a tudo está a mentir sobre alguma coisa.
 
@@ -121,8 +129,8 @@ python scripts/oracle.py --mutation-test   # prova que o crosscheck apanha aritm
 python scripts/oracle.py --blind-spots     # o que este motor NÃO cobre
 python scripts/sweep.py --self-test        # prova que o gate sabe falhar e voltar a passar
 python scripts/mutants.py                  # 10 mutantes contra os invariantes de produto
-python scripts/offline_audit.py            # prova estrutural de que não há caminho para a rede
-python scripts/sweep.py                    # 28 verificações
+python scripts/offline_audit.py            # auditoria estática: os scripts não têm caminho para a rede
+python scripts/sweep.py                    # 46 verificações
 ```
 
 - **Duas implementações independentes.** O `prescricao.py` soma meses ao
@@ -162,15 +170,22 @@ os factos. Qualificar mal a dívida produz um prazo errado que **os dois caminho
 confirmam alegremente. É a maior fonte de erro do produto e nenhum teste
 automático a apanha. Fica dito em voz alta, e não enterrado.
 
-## Totalmente offline — por estrutura, não por promessa
+## Os scripts são offline — por estrutura, não por promessa
 
-Zero dependências. Zero chamadas de rede. Zero telemetria. Nada sobre a sua
-dívida, as suas datas ou o seu nome sai da máquina — não existe caminho de código
-por onde pudesse sair. O `offline_audit.py` prova-o a partir da AST e traz um
-self-test que prova que a própria auditoria sabe falhar.
+Zero dependências. Zero chamadas de rede. Zero telemetria. **Os scripts deste
+repositório** não enviam nada sobre a sua dívida, as suas datas ou o seu nome
+para lado nenhum: não têm caminho para a rede, nem por import nem por chamada. O
+`offline_audit.py` verifica-o a partir da AST e traz um self-test que prova que
+a própria auditoria sabe falhar; o CI volta a correr os gates com os sockets
+desligados. É uma auditoria estática, não uma sandbox — o
+[`SECURITY.md`](SECURITY.md) diz o que ela não prova.
 
-Corre contra um modelo local sem internet nenhuma. As suas dívidas não são dados
-de treino de ninguém.
+**A afirmação acaba nos scripts.** Não diz nada sobre aquilo com que os corre. Se
+usar o `porreceber` como skill dentro de um assistente de IA alojado, tudo o que
+escrever nessa conversa — o credor, os valores, as datas — vai para o fornecedor
+desse assistente antes de qualquer script daqui arrancar, nas condições desse
+fornecedor e não nas deste repositório. Para os factos ficarem na sua máquina,
+corra os scripts você mesmo num terminal, ou use um modelo que corra localmente.
 
 ## Fontes
 

@@ -217,10 +217,14 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# --- AoCentimo-specific ---------------------------------------------------
-# `estimator.py <candidate.json>` is a documented mode: a user scoring their own
-# return creates a file holding real income, dependants and health spending.
-# Ignored by default so an absent-minded `git add -A` cannot publish a tax return.
-candidate*.json
+# --- porreceber-specific --------------------------------------------------
+# `prescricao.py --caso <ficheiro.json>` is a documented mode: a person analysing
+# their own debt creates a file saying what they owe, since when, and whether
+# they ever acknowledged it. The docs name that file `caso.json` or `c.json`.
+# Ignored by default so an absent-minded `git add -A` cannot publish it.
+# No tracked file matches these patterns (assets/golden-cases.json and
+# assets/regimes.json do not); a fixture named caso*.json would need `git add -f`.
+caso*.json
+c.json
 *.local.json
 scratch/
