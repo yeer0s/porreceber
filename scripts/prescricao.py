@@ -332,23 +332,46 @@ def _retirar_avisos_do_processo(a):
     a.avisos = [w for w in a.avisos if w["artigo"] != "327.º"]
 
 
-def _avisar_do_titulo(a, titulos):
-    """Uma recusa por outro motivo nao pode calar um titulo que esta no caso."""
-    if titulos:
-        a.aviso("O caso indica sentenca transitada em julgado ou outro titulo executivo "
-                "(%s). A recusa acima e por outro motivo e NAO lhe retira importancia: se a "
-                "prescricao nao foi invocada no processo (art. 303.º), o decurso do prazo "
-                "pode ja nao ser oponivel. Nao ignore uma execucao. Procure advogado com "
-                "urgencia." % ", ".join(d.isoformat() for d in titulos), "303.º")
+def _avisar_do_titulo(a, titulos, mecanismo):
+    """Uma recusa por outro motivo nao pode calar um titulo que esta no caso.
+
+    O art. 303.º e regra da PRESCRICAO. Num prazo de caducidade (art. 298.º n.º 2) quem
+    diz se tem de ser invocada e o art. 333.º, e a resposta depende de a materia estar
+    ou nao na disponibilidade das partes - coisa que o motor nao decide.
+    """
+    if not titulos:
+        return
+    abertura = ("O caso indica sentenca transitada em julgado ou outro titulo executivo "
+                "(%s). A recusa acima e por outro motivo e NAO lhe retira importancia"
+                % ", ".join(d.isoformat() for d in titulos))
+    if mecanismo == "caducidade":
+        a.aviso(abertura + ". A caducidade so tem de ser invocada se a materia estiver na "
+                "disponibilidade das partes (art. 333.º n.º 2); se nao estiver, o tribunal "
+                "aprecia-a oficiosamente (n.º 1). O motor nao decide que efeito tem o "
+                "titulo. Nao ignore uma execucao. Procure advogado com urgencia.", "333.º")
+        return
+    a.aviso(abertura + ": se a prescricao nao foi invocada no processo (art. 303.º), o "
+            "decurso do prazo pode ja nao ser oponivel. Nao ignore uma execucao. Procure "
+            "advogado com urgencia.", "303.º")
 
 
-def _titulos_legiveis(eventos_brutos, regimes, hoje):
+def _nota_do_evento_futuro(a, tipo, data, hoje):
+    # A mesma frase no caminho dos `eventos` e no da recusa por `factos`.
+    a.nota("O evento '%s' tem data %s, posterior a data de referencia (%s). "
+           "Nessa data ainda nao tinha acontecido e NAO foi considerado no "
+           "calculo." % (tipo, data.isoformat(), hoje.isoformat()))
+
+
+def _titulos_legiveis(a, eventos_brutos, regimes, hoje):
     """Datas, por ordem, dos titulos que ja existem em `hoje`. Nunca rebenta.
 
     So serve a recusa por `factos`, que responde antes de os eventos serem validados: ali
-    um evento de tipo desconhecido ou com data invalida e ignorado, e continua a ser.
+    um evento de tipo desconhecido e ignorado, e continua a ser. Um TITULO que fica de
+    fora (data ilegivel, ou posterior a `hoje`) deixa nota: nao sai em silencio. A nota
+    da data ilegivel nao repete o valor recebido - as notas so mostram datas ja lidas.
     """
     datas = []
+    ilegivel = False
     for ev in eventos_brutos:
         tipo = ev["tipo"]
         if not isinstance(tipo, str) or tipo not in regimes["eventos"]:
@@ -358,9 +381,16 @@ def _titulos_legiveis(eventos_brutos, regimes, hoje):
         try:
             data = _parse_data(ev["data"], "evento.data")
         except ValueError:
+            ilegivel = True
             continue
         if data <= hoje:
             datas.append(data)
+        else:
+            _nota_do_evento_futuro(a, tipo, data, hoje)
+    if ilegivel:
+        a.nota("O caso indica uma sentenca transitada em julgado ou outro titulo executivo "
+               "cuja data nao foi possivel ler. Esse titulo NAO foi considerado. Confirme a "
+               "data do titulo (AAAA-MM-DD).")
     return sorted(datas)
 
 
@@ -450,8 +480,10 @@ def analisar(caso, regimes=None, hoje=None):
     if a.recusado:
         # Se uma das recusas ja e sobre o titulo, o texto dela manda procurar advogado com
         # urgencia, e o aviso ("a recusa acima e por outro motivo") seria falso.
+        # As notas dos titulos que ficam de fora saem nos dois casos.
+        titulos_factos = _titulos_legiveis(a, eventos_brutos, regimes, hoje)
         if not any(r["chave"] in RECUSAS_SOBRE_O_TITULO for r in a.recusas):
-            _avisar_do_titulo(a, _titulos_legiveis(eventos_brutos, regimes, hoje))
+            _avisar_do_titulo(a, titulos_factos, cat["mecanismo"])
         return _saida(caso, cat, mec, a, None, None, None, hoje, regimes)
 
     # ---- 2. prazo base -------------------------------------------------------
@@ -545,9 +577,7 @@ def analisar(caso, regimes=None, hoje=None):
         # estava isto em Fevereiro?" com um caso que tem um titulo de Maio e uma
         # pergunta legitima, e a resposta de Fevereiro nao pode vir com 20 anos.
         if data_ev > hoje:
-            a.nota("O evento '%s' tem data %s, posterior a data de referencia (%s). "
-                   "Nessa data ainda nao tinha acontecido e NAO foi considerado no "
-                   "calculo." % (tipo, data_ev.isoformat(), hoje.isoformat()))
+            _nota_do_evento_futuro(a, tipo, data_ev, hoje)
             continue
 
         # --- caducidade: o art. 328.º nao e o fim da historia -------------------
@@ -665,7 +695,7 @@ def analisar(caso, regimes=None, hoje=None):
             # caso so tem a data em que foi feita.
             if tipo == "citacao_ou_notificacao":
                 a.recusar("citacao_posterior_ao_termo_calculado")
-                _avisar_do_titulo(a, titulos)
+                _avisar_do_titulo(a, titulos, cat["mecanismo"])
                 return _saida(caso, cat, mec, a, None, None, None, hoje, regimes)
             a.aviso("O evento '%s' ocorreu em %s, DEPOIS do termo projectado (%s). "
                     "Nao interrompe um prazo ja decorrido - mas o art. 302.º admite "
@@ -800,7 +830,7 @@ def _recusar_por_processo_sem_fim(caso, cat, mec, a, titulos, hoje, regimes):
     # numa recusa nao existe. A recusa diz o mesmo, por inteiro; sai o aviso.
     _retirar_avisos_do_processo(a)
     a.recusar("processo_judicial_ou_arbitral_sem_decisao_final")
-    _avisar_do_titulo(a, titulos)
+    _avisar_do_titulo(a, titulos, cat["mecanismo"])
     return _saida(caso, cat, mec, a, None, None, None, hoje, regimes)
 
 

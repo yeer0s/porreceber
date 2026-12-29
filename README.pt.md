@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg" alt="MIT">
   <img src="https://img.shields.io/badge/depend%C3%AAncias-0-brightgreen.svg" alt="zero dependências">
   <img src="https://img.shields.io/badge/rede-nenhuma-brightgreen.svg" alt="os scripts não fazem chamadas de rede">
-  <img src="https://img.shields.io/badge/verifica%C3%A7%C3%B5es-46-brightgreen.svg" alt="46 verificações">
+  <img src="https://img.shields.io/badge/verifica%C3%A7%C3%B5es-47-brightgreen.svg" alt="47 verificações">
 </p>
 
 <p align="center">
@@ -130,7 +130,7 @@ python scripts/oracle.py --blind-spots     # o que este motor NÃO cobre
 python scripts/sweep.py --self-test        # prova que o gate sabe falhar e voltar a passar
 python scripts/mutants.py                  # 10 mutantes contra os invariantes de produto
 python scripts/offline_audit.py            # auditoria estática: os scripts não têm caminho para a rede
-python scripts/sweep.py                    # 46 verificações
+python scripts/sweep.py                    # 47 verificações
 ```
 
 - **Duas implementações independentes.** O `prescricao.py` soma meses ao

@@ -7,21 +7,37 @@ verificações) vive na secção «Estado» do `SKILL.md`, onde o gate a confere
 ## Por publicar — sétima passagem, 2026-12-29
 
 Nenhum prazo, data de termo, estado ou porta de recusa mudou. Há um aviso a mais,
-num só caminho.
+num só caminho, e duas notas novas nesse caminho.
 
 - **Título calado por uma recusa vinda de `factos`.** Essa recusa responde antes de ler
   os eventos, e um título executivo no caso ficava por dizer. Sai agora com ela o
   aviso urgente do art. 303.º, com as datas dos títulos que já existem na data de
   referência. Quando uma das recusas já é sobre o título, o aviso não sai: o texto
-  dela já manda procurar advogado com urgência. Eventos ilegíveis continuam a ser
-  ignorados neste caminho.
+  dela já manda procurar advogado com urgência. Neste caminho, um evento de tipo
+  desconhecido continua a ser ignorado; um título com data ilegível ou posterior à
+  data de referência fica fora do aviso, mas deixa uma nota (ver abaixo).
+- **Aviso do título num prazo de caducidade.** Citava o art. 303.º, que é regra da
+  prescrição. Num prazo de caducidade (art. 298.º n.º 2) cita agora o art. 333.º: só
+  tem de ser invocada se a matéria estiver na disponibilidade das partes (n.º 2); se
+  não estiver, o tribunal aprecia-a oficiosamente (n.º 1). O motor não decide qual. O
+  texto da prescrição não mudou.
+- **Títulos que ficavam de fora em silêncio na recusa por `factos`.** Um título com
+  data ilegível deixa uma nota (sem repetir o valor recebido) a dizer que não foi
+  considerado e que se confirme a data; um título posterior à data de referência
+  deixa a mesma nota que o caminho dos `eventos` já dava. Estado, datas e recusas não
+  mudam.
+- **Testes:** `recusa-nunca-cala-um-titulo` compara agora o texto inteiro do aviso
+  (art. 303.º e art. 333.º) e as notas exactas. Verificação nova
+  `aviso-formal-conta-as-recusas-e-limita-a-privacidade`: a contagem por extenso das
+  recusas no `AVISO-FORMAL.md` (PT e EN) bate com o motor, e as duas frases «acaba nos
+  scripts» / «stops at the scripts» estão lá.
 - **Testes:** `recusa-nunca-cala-um-titulo` cobre agora todas as chaves de `factos`. O
   limite «sem `factos`», declarado na sexta passagem, deixou de existir.
 - **`AVISO-FORMAL.md`:** são catorze as classes de recusa, não nove. A secção 2 dizia
   que nada é enviado a lado nenhum; isso só vale para os scripts. O que se escreve num
   assistente de IA alojado vai para o fornecedor desse assistente.
 
-Estado: 14 portas de recusa, 39 casos dourados, 46 verificações.
+Estado: 14 portas de recusa, 39 casos dourados, 47 verificações.
 
 ## Por publicar — sexta passagem, 2026-12-29
 
